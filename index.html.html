@@ -1,0 +1,1967 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>신화 영지전: 올림푸스의 지배자 (v17 Clean Master Edition)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700;900&display=swap" rel="stylesheet">
+    <style>
+        * { box-sizing: border-box; user-select: none; -webkit-user-select: none; touch-action: none; font-family: 'Noto Sans KR', sans-serif; }
+        body, html { margin: 0; padding: 0; width: 100vw; height: 100dvh; overflow: hidden; background: #132a4a; color: #f8fafc; }
+        #gameCanvas { display: block; width: 100%; height: 100%; cursor: crosshair; image-rendering: pixelated; }
+        .scrollable-ui, .scrollable-ui * { touch-action: pan-y !important; }
+        ::-webkit-scrollbar { width: 4px; height: 4px; }
+        ::-webkit-scrollbar-thumb { background: rgba(217, 119, 6, 0.6); border-radius: 4px; }
+        .rpg-panel {
+            background: linear-gradient(180deg, rgba(20, 30, 48, 0.94) 0%, rgba(11, 17, 30, 0.96) 100%);
+            border: 2px solid #c59b48;
+            box-shadow: 0 6px 16px rgba(0, 0, 0, 0.75);
+            backdrop-filter: blur(6px);
+        }
+        .rpg-dock-btn {
+            background: linear-gradient(180deg, #2b3954 0%, #162033 100%);
+            border: 1.5px solid #d4af37;
+            transition: transform 0.08s ease;
+        }
+        .rpg-dock-btn:active { transform: scale(0.92); }
+        .menu-locked { opacity: 0.45; filter: grayscale(0.8); border-style: dashed !important; }
+        .action-btn {
+            background: radial-gradient(circle at 35% 25%, #334155 0%, #0f172a 90%);
+            border: 2px solid #d4af37;
+            box-shadow: 0 5px 14px rgba(0, 0, 0, 0.78);
+            position: absolute; overflow: hidden; transition: transform 0.08s ease;
+        }
+        .action-btn:active:not(:disabled) { transform: scale(0.90); }
+        .capture-ready { border-color: #34d399 !important; animation: pulseGreen 1.1s infinite; }
+        @keyframes pulseGreen { 0%, 100% { box-shadow: 0 0 8px #34d399; } 50% { box-shadow: 0 0 20px #34d399; } }
+        .cooldown-overlay { position: absolute; bottom: 0; left: 0; right: 0; background: rgba(2, 6, 23, 0.82); pointer-events: none; }
+        #spyCrtOverlay {
+            background: repeating-linear-gradient(0deg, rgba(16, 185, 129, 0.08) 0px, rgba(16, 185, 129, 0.08) 2px, rgba(0,0,0,0.2) 2px, rgba(0,0,0,0.2) 4px);
+            box-shadow: inset 0 0 80px rgba(16, 185, 129, 0.45);
+        }
+        #joystickZone {
+            position: fixed; left: 14px; bottom: calc(74px + env(safe-area-inset-bottom));
+            width: 104px; height: 104px; border-radius: 9999px;
+            background: radial-gradient(circle, rgba(30, 41, 59, 0.36) 0%, rgba(15, 23, 42, 0.68) 100%);
+            border: 2px solid rgba(212, 175, 55, 0.55); z-index: 25; display: flex; align-items: center; justify-content: center;
+        }
+        #joystickKnob {
+            width: 40px; height: 40px; border-radius: 9999px;
+            background: radial-gradient(circle at 30% 30%, #60a5fa, #1d4ed8);
+            border: 2px solid #fef08a; pointer-events: none;
+        }
+        #combatArcCluster {
+            position: fixed; right: 12px; bottom: calc(74px + env(safe-area-inset-bottom));
+            width: 168px; height: 168px; z-index: 26; pointer-events: none;
+        }
+        #bottomDockWrapper {
+            position: fixed; bottom: calc(10px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%);
+            width: min(96vw, 760px); z-index: 40; display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none;
+        }
+        .dock-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; width: 100%; }
+        @media (min-width: 640px) { .dock-grid { grid-template-columns: repeat(8, 1fr); } }
+    </style>
+</head>
+<body class="relative w-screen h-screen overflow-hidden">
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- 첩보 CCTV 스캔라인 오버레이 -->
+    <div id="spyCrtOverlay" class="hidden fixed inset-0 z-15 pointer-events-none flex justify-center pt-24">
+        <div class="h-fit px-3 py-1 rounded-full bg-emerald-950/95 border border-emerald-400 text-emerald-300 font-mono text-[10px] font-black tracking-widest animate-pulse">
+            ● [LIVE SHADOW SPY CAM // ENCRYPTED FEED]
+        </div>
+    </div>
+
+    <!-- 상단 반응형 HUD -->
+    <header class="fixed top-0 left-0 right-0 z-20 p-1.5 sm:p-2 flex flex-col gap-1 pointer-events-none max-w-[100vw]">
+        <div class="flex items-start justify-between gap-1.5 w-full">
+            <!-- 왕국 문장 & 핵심 상태 -->
+            <div class="rpg-panel rounded-2xl px-2 py-1.5 flex items-center gap-2 pointer-events-auto flex-1 min-w-0 max-w-[420px]">
+                <div class="w-9 h-10 rounded-b-2xl rounded-t-md bg-gradient-to-b from-blue-600 via-blue-800 to-indigo-950 border-2 border-amber-400 flex flex-col items-center justify-center shrink-0">
+                    <span class="text-base leading-none">🏰</span>
+                    <span class="text-[8px] font-black text-amber-300 mt-0.5" id="hudHeroLv">Lv.1</span>
+                </div>
+                <div class="min-w-0 flex-1">
+                    <div class="flex items-center gap-1 whitespace-nowrap overflow-hidden">
+                        <span class="font-black text-[11px] sm:text-xs text-amber-200 truncate" id="hudPlayerName">태초의 왕국</span>
+                        <span class="text-[8.5px] px-1 rounded bg-amber-500/20 border border-amber-400/60 text-amber-300 font-black shrink-0" id="hudRealmTitle">👑 왕국 (1/50)</span>
+                    </div>
+                    <div class="text-[9.5px] font-bold text-cyan-200 truncate mt-0.5" id="hudPlayerRank">[등급: C급 · 1,200 CP]</div>
+                    <div class="flex items-center gap-1 mt-1">
+                        <div class="flex-1 h-1.5 bg-slate-900 rounded-full overflow-hidden border border-slate-700">
+                            <div id="hudHeroHpBar" class="h-full bg-gradient-to-r from-rose-500 to-emerald-400" style="width: 100%"></div>
+                        </div>
+                        <div class="w-10 sm:w-14 h-1.5 bg-slate-900 rounded-full overflow-hidden border border-slate-700">
+                            <div id="hudHeroExpBar" class="h-full bg-amber-400" style="width: 0%"></div>
+                        </div>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[9px] mt-1 whitespace-nowrap">
+                        <span class="text-cyan-300 font-bold">💎<b id="hudMana">350</b><span class="text-emerald-400" id="hudManaRate">(+12)</span></span>
+                        <span class="text-amber-200 font-bold">🏘️<b id="hudCitizens">6명</b><span class="text-rose-300" id="hudSoldiers">(🛡️4)</span></span>
+                        <span class="text-white font-bold">🐾<b id="hudPop">1/4·보관0</b></span>
+                        <span class="text-yellow-300 font-bold">⚡<b id="hudZeusWrath">10%</b></span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 6대륙 미니맵 -->
+            <div class="rpg-panel rounded-xl p-1 pointer-events-auto w-[110px] sm:w-[162px] shrink-0">
+                <div class="flex items-center justify-between text-[8.5px] text-amber-200 px-0.5 mb-0.5">
+                    <span id="hudBiomeName" class="font-black truncate">1. 에델 초원</span>
+                    <div class="flex gap-0.5 shrink-0">
+                        <button onclick="adjustZoom(0.15)" class="px-1 bg-slate-800 border border-slate-600 rounded font-bold">+</button>
+                        <button onclick="adjustZoom(-0.15)" class="px-1 bg-slate-800 border border-slate-600 rounded font-bold">-</button>
+                        <button onclick="toggleMinimapBody()" id="btnToggleMinimap" class="px-1 bg-slate-800 text-amber-300 border border-slate-600 rounded font-bold">▲</button>
+                    </div>
+                </div>
+                <div id="minimapBody">
+                    <canvas id="minimapCanvas" width="162" height="108" class="w-full rounded-lg border border-amber-500/40 bg-slate-950"></canvas>
+                    <div class="flex items-center justify-between text-[8px] text-slate-300 mt-0.5 px-0.5 truncate">
+                        <span id="hudTimeCycle">☀️ 낮</span>
+                        <span id="hudVassals" class="text-purple-300 font-bold">속국0·동맹0</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 2단: 실시간 티커 & 빠른 건축/대륙/던전 -->
+        <div class="flex items-center gap-1 w-full pointer-events-auto">
+            <button onclick="toggleIssuesModal('issues')" class="rpg-panel flex-1 min-w-0 rounded-xl px-2 py-1 flex items-center justify-between gap-1 text-[9.5px] text-left">
+                <span class="text-amber-200 font-bold truncate" id="hudLiveTicker">🏛️ [오디세이 서사] 50개 왕국과 올림푸스 신들이 깨어났습니다.</span>
+                <span class="text-sky-300 font-bold shrink-0 whitespace-nowrap" id="hudWeatherBadge">☀️ 맑음</span>
+            </button>
+            <button onclick="upgradePlayerBase()" id="btnUpgradeBase" class="rpg-panel rounded-xl px-2 py-1 text-[9.5px] font-black text-amber-300 border-amber-400 shrink-0 whitespace-nowrap">
+                🏰 <span id="upgradeCostLabel">450💎</span>
+            </button>
+            <button onclick="toggleDrawer('continentDrawer')" class="rpg-panel rounded-xl px-1.5 py-1 text-[9.5px] font-bold text-sky-300 shrink-0">🧭 대륙</button>
+            <button onclick="toggleDrawer('dungeonDrawer')" class="rpg-panel rounded-xl px-1.5 py-1 text-[9.5px] font-bold text-rose-300 shrink-0">⛩️ 던전</button>
+            <button onclick="toggleDrawer('defenseDrawer')" class="rpg-panel rounded-xl px-1.5 py-1 text-[9.5px] font-bold text-cyan-300 shrink-0">🧱 성벽</button>
+        </div>
+
+        <!-- 3단: 온보딩 가이드 배너 -->
+        <div id="guideQuestBanner" class="rpg-panel rounded-xl px-2 py-1 flex items-center justify-between gap-1.5 pointer-events-auto w-full max-w-[680px] self-center">
+            <div class="min-w-0 flex items-center gap-1.5">
+                <span class="px-1.5 py-0.5 rounded bg-amber-500 text-slate-950 font-black text-[9px] shrink-0" id="guideStepBadge">STEP 1/4</span>
+                <span class="text-[10px] font-bold text-amber-100 truncate" id="guideQuestText">야생 몬스터를 사냥하거나 포획하여 첫 파트너를 영입하세요! (+150💎)</span>
+            </div>
+            <button onclick="unlockAllMenusImmediately()" id="btnUnlockAllMenus" class="px-2 py-0.5 rounded bg-slate-800 text-amber-300 border border-amber-400/50 font-black text-[9px] shrink-0">
+                🔓 전체해금
+            </button>
+        </div>
+
+        <!-- 보스/신 전용 체력 바 -->
+        <div id="bossRaidHud" class="hidden rpg-panel border-rose-500 rounded-xl px-3 py-1.5 shadow-2xl bg-slate-950/95 w-[90vw] max-w-md self-center pointer-events-none">
+            <div class="flex items-center justify-between text-[10px]">
+                <span class="font-black text-rose-400" id="bossHudTag">MYTHIC BOSS</span>
+                <span class="font-black text-amber-200 truncate mx-1" id="bossHudName">보스</span>
+                <span class="font-mono text-rose-200 shrink-0" id="bossHudHpText">0 / 0</span>
+            </div>
+            <div class="w-full h-2 bg-slate-900 rounded-full overflow-hidden border border-rose-500/60 mt-1">
+                <div id="bossHudBar" class="h-full bg-gradient-to-r from-rose-600 via-red-500 to-amber-400" style="width: 100%"></div>
+            </div>
+        </div>
+
+        <!-- 첩보 CCTV / 던전 / 외교 배너 -->
+        <div id="spyCamBanner" class="hidden pointer-events-auto self-center">
+            <div class="rpg-panel border-emerald-400 bg-emerald-950/95 px-3 py-1 rounded-xl text-xs flex items-center gap-2">
+                <span id="spyCamLabel" class="text-emerald-200 font-black animate-pulse">👁️ 첩보 CCTV 관전 중</span>
+                <button onclick="exitSpyCamera()" class="px-2.5 py-0.5 rounded-lg bg-amber-500 text-slate-950 font-black text-[10px]">🔙 복귀</button>
+            </div>
+        </div>
+        <div id="dungeonActionBanner" class="hidden pointer-events-auto self-center">
+            <button onclick="handleDungeonPortalAction()" class="rpg-panel border-rose-500 bg-rose-950/90 px-3 py-1 rounded-xl text-xs font-black text-rose-200 flex items-center gap-1.5 animate-bounce">
+                <span>⛩️</span><span id="dungeonActionLabel">던전 입장</span>
+            </button>
+        </div>
+        <div id="diploOfferBanner" class="hidden pointer-events-auto self-center max-w-[94vw]">
+            <div class="rpg-panel border-pink-400 bg-slate-950/95 px-3 py-1.5 rounded-xl text-xs flex items-center gap-2">
+                <span id="diploOfferText" class="text-pink-200 font-bold truncate">💌 외교 서신</span>
+                <button onclick="acceptDiploOffer()" class="px-2 py-0.5 rounded bg-emerald-600 text-white font-bold text-[10px]">수락</button>
+                <button onclick="declineDiploOffer()" class="px-2 py-0.5 rounded bg-slate-700 text-slate-300 font-bold text-[10px]">거절</button>
+            </div>
+        </div>
+        <div id="comboBadge" class="hidden rpg-panel rounded-xl px-2 py-0.5 border-amber-400 text-center self-end mr-1">
+            <span class="text-xs font-black text-yellow-300" id="comboCountText">0 HIT!</span>
+            <span class="text-[9px] text-amber-200 font-bold ml-1" id="comboBonusText">공격력 +0%</span>
+        </div>
+    </header>
+
+    <!-- 하단 슬림 반응형 독(Dock): 4x2(모바일) / 8x1(PC) -->
+    <nav id="bottomDockWrapper">
+        <div id="quickMenuBar" class="hidden dock-grid p-1.5 rounded-2xl bg-slate-950/95 border-2 border-amber-500/60 backdrop-blur-md pointer-events-auto shadow-2xl">
+            <button onclick="tryOpenMenu('cardpack', () => toggleModal('cardPackModal'))" id="menuBtn-cardpack" class="rpg-dock-btn h-11 rounded-xl flex flex-col items-center justify-center">
+                <span class="text-sm leading-none">🃏</span><span class="text-[9px] font-black text-amber-200 mt-0.5">카드팩</span>
+            </button>
+            <button onclick="tryOpenMenu('codex', () => toggleModal('codexRosterModal'))" id="menuBtn-codex" class="rpg-dock-btn h-11 rounded-xl flex flex-col items-center justify-center">
+                <span class="text-sm leading-none">📚</span><span class="text-[9px] font-black text-emerald-200 mt-0.5">도감·보직</span>
+            </button>
+            <button onclick="tryOpenMenu('diplomacy', () => toggleDrawer('diplomacyDrawer'))" id="menuBtn-diplomacy" class="rpg-dock-btn h-11 rounded-xl flex flex-col items-center justify-center">
+                <span class="text-sm leading-none">🕵️</span><span class="text-[9px] font-black text-indigo-200 mt-0.5">첩보·50국</span>
+            </button>
+            <button onclick="tryOpenMenu('royal', () => toggleDrawer('royalDrawer'))" id="menuBtn-royal" class="rpg-dock-btn h-11 rounded-xl flex flex-col items-center justify-center">
+                <span class="text-sm leading-none">💍</span><span class="text-[9px] font-black text-pink-200 mt-0.5">왕실·혼인</span>
+            </button>
+            <button onclick="tryOpenMenu('raid', () => toggleModal('mythicRaidModal'))" id="menuBtn-raid" class="rpg-dock-btn h-11 rounded-xl flex flex-col items-center justify-center">
+                <span class="text-sm leading-none">🔥</span><span class="text-[9px] font-black text-rose-200 mt-0.5">연합레이드</span>
+            </button>
+            <button onclick="tryOpenMenu('odyssey', () => triggerOdysseyEvent(true))" id="menuBtn-odyssey" class="rpg-dock-btn h-11 rounded-xl flex flex-col items-center justify-center">
+                <span class="text-sm leading-none">🏛️</span><span class="text-[9px] font-black text-purple-200 mt-0.5">신탁사건</span>
+            </button>
+            <button onclick="tryOpenMenu('olympus', () => toggleModal('olympusModal'))" id="menuBtn-olympus" class="rpg-dock-btn h-11 rounded-xl flex flex-col items-center justify-center border-yellow-300">
+                <span class="text-sm leading-none">⚡</span><span class="text-[9px] font-black text-yellow-300 mt-0.5">올림푸스</span>
+            </button>
+            <button onclick="toggleIssuesModal('issues')" class="rpg-dock-btn h-11 rounded-xl flex flex-col items-center justify-center relative">
+                <span class="text-sm leading-none">📰</span><span class="text-[9px] font-black text-amber-100 mt-0.5">이슈·백성</span>
+                <span id="issueCountBadge" class="absolute -top-1 -right-1 bg-rose-600 text-white text-[8px] font-black px-1 rounded-full">0</span>
+            </button>
+        </div>
+        <div class="flex items-center gap-1.5 pointer-events-auto">
+            <button onclick="toggleQuickMenuBar()" id="btnToggleMenuBar" class="h-9 px-4 rounded-full bg-slate-950/95 border-2 border-amber-400 text-amber-200 font-black text-xs shadow-xl flex items-center gap-1">
+                <span>▲ 메뉴 열기 (8종)</span>
+            </button>
+            <button onclick="manualSaveGame()" class="h-9 w-9 rounded-full bg-slate-950/95 border border-amber-400/70 text-emerald-300 font-bold text-xs shadow-xl flex items-center justify-center" title="저장">💾</button>
+        </div>
+    </nav>
+
+    <!-- 서브 드로어 패널들 -->
+    <div id="diplomacyDrawer" class="hidden fixed left-1/2 -translate-x-1/2 top-28 z-40 rpg-panel rounded-2xl p-3 w-[min(94vw,380px)] scrollable-ui max-h-[62dvh] overflow-y-auto space-y-2 text-xs">
+        <div class="flex justify-between items-center pb-1 border-b border-slate-700">
+            <span class="font-black text-indigo-300">🕵️ 대륙 <span id="diploTotalCount">50</span>개국 외교 · 첩보 · 동맹 파기/배신</span>
+            <button onclick="toggleDrawer('diplomacyDrawer')" class="text-slate-300 px-2 py-0.5 bg-slate-800 rounded font-bold">✕</button>
+        </div>
+        <div class="flex gap-1 text-[10px]">
+            <button onclick="setDiploFilter('here')" class="flex-1 py-1 rounded bg-indigo-700 text-white font-bold">현재 대륙</button>
+            <button onclick="setDiploFilter('all')" class="flex-1 py-1 rounded bg-slate-800 text-slate-300 font-bold">전체 국가</button>
+        </div>
+        <div id="diplomacyList" class="space-y-1.5 text-[11px]"></div>
+    </div>
+
+    <div id="royalDrawer" class="hidden fixed left-1/2 -translate-x-1/2 top-28 z-40 rpg-panel rounded-2xl p-3 w-[min(94vw,380px)] scrollable-ui max-h-[62dvh] overflow-y-auto space-y-2 text-xs">
+        <div class="flex justify-between items-center pb-1 border-b border-slate-700">
+            <span class="font-black text-pink-300">💍 왕실 혼인 · 배우자 권능 · 후계자 근위대장</span>
+            <button onclick="toggleDrawer('royalDrawer')" class="text-slate-300 px-2 py-0.5 bg-slate-800 rounded font-bold">✕</button>
+        </div>
+        <div id="royalFamilyStatus" class="bg-slate-900/90 p-2 rounded-lg border border-slate-700 space-y-1 text-[11px]"></div>
+        <div id="royalMarriageOptions" class="space-y-1.5 text-[11px]"></div>
+    </div>
+
+    <div id="dungeonDrawer" class="hidden fixed left-1/2 -translate-x-1/2 top-28 z-40 rpg-panel rounded-2xl p-3 w-[min(94vw,360px)] scrollable-ui max-h-[62dvh] overflow-y-auto space-y-1.5">
+        <div class="flex justify-between items-center pb-1 border-b border-slate-700">
+            <span class="text-xs font-black text-rose-300">⛩️ 100대 신화 던전</span>
+            <button onclick="toggleDrawer('dungeonDrawer')" class="text-xs text-slate-300 px-2 py-0.5 bg-slate-800 rounded font-bold">✕</button>
+        </div>
+        <div id="dungeonList" class="space-y-1.5 text-xs max-h-48 overflow-y-auto scrollable-ui"></div>
+    </div>
+
+    <div id="continentDrawer" class="hidden fixed left-1/2 -translate-x-1/2 top-28 z-40 rpg-panel rounded-2xl p-3 w-[min(94vw,350px)] scrollable-ui max-h-[62dvh] overflow-y-auto space-y-1.5">
+        <div class="flex justify-between items-center pb-1 border-b border-slate-700">
+            <span class="text-xs font-black text-sky-300">🧭 6대 대륙 차원 항해</span>
+            <button onclick="toggleDrawer('continentDrawer')" class="text-xs text-slate-300 px-2 py-0.5 bg-slate-800 rounded font-bold">✕</button>
+        </div>
+        <div id="continentList" class="space-y-1.5 text-xs"></div>
+    </div>
+
+    <div id="defenseDrawer" class="hidden fixed left-1/2 -translate-x-1/2 top-28 z-40 rpg-panel rounded-2xl p-3 w-[min(92vw,320px)] text-xs space-y-2">
+        <div class="flex justify-between items-center pb-1 border-b border-slate-700">
+            <span class="font-black text-cyan-300">🧱 영토 성벽 & 방어탑</span>
+            <button onclick="toggleDrawer('defenseDrawer')" class="text-slate-300 px-2 py-0.5 bg-slate-800 rounded font-bold">✕</button>
+        </div>
+        <div class="bg-slate-900/80 p-2 rounded-lg border border-slate-700 space-y-1">
+            <div class="flex justify-between"><span class="font-bold">외곽 8각형 성벽</span><span class="text-emerald-400 font-bold" id="wallStatusText">미건설</span></div>
+            <button onclick="buildOrUpgradeWall()" class="w-full py-1.5 rounded-lg bg-cyan-700 text-white font-bold text-[11px]">🧱 성벽 건설 (220💎)</button>
+        </div>
+        <div class="bg-slate-900/80 p-2 rounded-lg border border-slate-700 space-y-1">
+            <div class="flex justify-between"><span class="font-bold">영토 방어 감시탑</span><span class="text-amber-300 font-bold" id="turretCountText">0 / 6기</span></div>
+            <button onclick="buildDefenseTurret()" class="w-full py-1.5 rounded-lg bg-amber-600 text-slate-950 font-bold text-[11px]">🗼 방어탑 증설 (180💎)</button>
+        </div>
+    </div>
+
+    <!-- 좌측 조이스틱 & 우측 168x168 부채꼴 전투 패드 -->
+    <div id="joystickZone"><div id="joystickKnob"></div></div>
+    <div id="combatArcCluster">
+        <button id="btnPrimaryAtk" ontouchstart="handleTouchBtn(event, triggerPrimaryAttack)" onclick="triggerPrimaryAttack()" style="right:4px;bottom:4px;width:64px;height:64px;" class="action-btn pointer-events-auto rounded-full border-blue-400 flex flex-col items-center justify-center">
+            <span class="text-xl leading-none">⚔️</span><span class="text-[9.5px] font-black text-blue-200 mt-0.5">검기</span><div id="cd-primary" class="cooldown-overlay" style="height:0%"></div>
+        </button>
+        <button id="btnWhirlwind" ontouchstart="handleTouchBtn(event, triggerWhirlwindSkill)" onclick="triggerWhirlwindSkill()" style="right:76px;bottom:8px;width:44px;height:44px;" class="action-btn pointer-events-auto rounded-full border-amber-400 flex flex-col items-center justify-center">
+            <span class="text-sm leading-none">⚡</span><span class="text-[8.5px] font-bold text-amber-300">일섬</span><div id="cd-whirlwind" class="cooldown-overlay" style="height:0%"></div>
+        </button>
+        <button id="btnCapture" ontouchstart="handleTouchBtn(event, triggerCaptureThrow)" onclick="triggerCaptureThrow()" style="right:68px;bottom:62px;width:44px;height:44px;" class="action-btn pointer-events-auto rounded-full border-emerald-400 flex flex-col items-center justify-center">
+            <span class="text-sm leading-none">🔮</span><span class="text-[8.5px] font-bold text-emerald-300">포획</span><div id="cd-capture" class="cooldown-overlay" style="height:0%"></div>
+        </button>
+        <button id="btnDash" ontouchstart="handleTouchBtn(event, triggerDash)" onclick="triggerDash()" style="right:14px;bottom:76px;width:44px;height:44px;" class="action-btn pointer-events-auto rounded-full border-cyan-400 flex flex-col items-center justify-center">
+            <span class="text-sm leading-none">💨</span><span class="text-[8.5px] font-bold text-cyan-300">대시</span><div id="cd-dash" class="cooldown-overlay" style="height:0%"></div>
+        </button>
+        <button id="btnVassal" ontouchstart="handleTouchBtn(event, callVassalSupport)" onclick="callVassalSupport()" style="right:118px;bottom:56px;width:44px;height:44px;" class="action-btn pointer-events-auto rounded-full border-purple-400 flex flex-col items-center justify-center">
+            <span class="text-sm leading-none">📯</span><span class="text-[8.5px] font-bold text-purple-200">집결</span><div id="cd-vassal" class="cooldown-overlay" style="height:0%"></div>
+        </button>
+        <button id="btnStance" ontouchstart="handleTouchBtn(event, toggleSquadStance)" onclick="toggleSquadStance()" style="right:116px;bottom:6px;width:44px;height:44px;" class="action-btn pointer-events-auto rounded-full border-pink-400 flex flex-col items-center justify-center">
+            <span class="text-sm leading-none">🔄</span><span class="text-[8.5px] font-bold text-emerald-300" id="btnStanceLabel">호위</span>
+        </button>
+    </div>
+
+    <!-- 토스트 알림 -->
+    <div id="toastBanner" class="fixed top-16 left-1/2 -translate-x-1/2 z-30 pointer-events-none transition-all duration-300 opacity-0 -translate-y-3 max-w-[92vw]">
+        <div class="rpg-panel border-amber-400 px-3.5 py-1.5 rounded-full text-xs font-bold text-amber-200 shadow-xl flex items-center gap-1.5">
+            <span id="toastIcon">⚡</span><span id="toastText" class="truncate">알림</span>
+        </div>
+    </div>
+
+    <!-- 오디세이 신탁 모달 -->
+    <div id="odysseyEventModal" class="hidden fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-3 scrollable-ui">
+        <div class="rpg-panel max-w-lg w-full rounded-3xl p-4 border-2 border-purple-400 space-y-3">
+            <div class="flex items-center justify-between border-b border-purple-500/30 pb-2">
+                <div class="flex items-center gap-2">
+                    <span class="text-2xl" id="odyEventIcon">🏛️</span>
+                    <div>
+                        <span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-purple-600/50 text-purple-200" id="odyEventCategory">오디세이 신탁</span>
+                        <h3 class="text-base font-black text-amber-200 mt-0.5" id="odyEventTitle">사건 제목</h3>
+                    </div>
+                </div>
+                <span class="text-[10px] font-bold text-yellow-300 bg-yellow-950/80 px-2 py-1 rounded-lg" id="odyZeusWrathBadge">⚡ 신노 10%</span>
+            </div>
+            <p class="text-xs text-slate-200 leading-relaxed bg-slate-900/80 p-3 rounded-2xl" id="odyEventDesc">설명</p>
+            <div class="space-y-2" id="odyEventChoices"></div>
+        </div>
+    </div>
+
+    <!-- 올림푸스 만신전 모달 -->
+    <div id="olympusModal" class="hidden fixed inset-0 z-50 bg-slate-950/92 backdrop-blur-md flex items-center justify-center p-3 scrollable-ui">
+        <div class="rpg-panel max-w-2xl w-full max-h-[88vh] rounded-3xl p-4 flex flex-col border-2 border-yellow-400 space-y-3">
+            <div class="flex items-center justify-between pb-2 border-b border-yellow-500/30">
+                <h2 class="text-base font-black text-yellow-300">⚡ 올림푸스 만신전: 신성 회담 & 5주신 토벌</h2>
+                <button onclick="toggleModal('olympusModal')" class="px-2.5 py-1 rounded-lg bg-slate-800 text-xs font-bold">닫기 ✕</button>
+            </div>
+            <div class="bg-slate-900/90 p-2 rounded-xl border border-yellow-500/40 flex justify-between items-center text-xs">
+                <b class="text-yellow-300" id="olympusRealmStatus">왕국 (통치 1개국)</b>
+                <span class="text-cyan-300 text-[10px]" id="olympusActiveDecree">신탁: 평온의 시대</span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5 text-[11px]">
+                <button onclick="voteOlympusDecree('peace')" class="p-2 rounded-xl bg-slate-900 border border-emerald-400/50 text-left"><b class="text-emerald-300">🕊️ 대륙 평화령</b><div class="text-[10px] text-slate-300">충성도+25% · 수입+25%</div></button>
+                <button onclick="voteOlympusDecree('wealth')" class="p-2 rounded-xl bg-slate-900 border border-amber-400/50 text-left"><b class="text-amber-300">💎 황금 하사</b><div class="text-[10px] text-slate-300">즉시 영혼석 +600💎</div></button>
+                <button onclick="voteOlympusDecree('crusade')" class="p-2 rounded-xl bg-slate-900 border border-rose-400/50 text-left"><b class="text-rose-300">🔥 아레스의 성전</b><div class="text-[10px] text-slate-300">공격력+20% · 경험치 1.5배</div></button>
+            </div>
+            <div id="olympusGodsList" class="flex-1 overflow-y-auto space-y-2 pr-1 text-xs scrollable-ui"></div>
+        </div>
+    </div>
+
+    <!-- 도감 & 성안 5대 보직 모달 -->
+    <div id="codexRosterModal" class="hidden fixed inset-0 z-50 bg-slate-950/92 backdrop-blur-md flex items-center justify-center p-3 scrollable-ui">
+        <div class="rpg-panel max-w-3xl w-full max-h-[88vh] rounded-3xl p-4 flex flex-col border-2 border-emerald-400 space-y-3">
+            <div class="flex items-center justify-between pb-2 border-b border-slate-800">
+                <h2 class="text-base font-black text-emerald-300">📚 실물 아트 도감 & 성안 5대 보직 로스터</h2>
+                <button onclick="toggleModal('codexRosterModal')" class="px-2.5 py-1 rounded-lg bg-slate-800 text-xs font-bold">닫기 ✕</button>
+            </div>
+            <div class="grid grid-cols-2 gap-1.5 text-xs">
+                <button onclick="switchCodexTab('roster')" id="codexTabBtn-roster" class="py-2 rounded-xl bg-emerald-600 text-slate-950 font-black">⚔️ 보유 로스터 & 5대 보직 (<span id="totalOwnedBadge">1</span>)</button>
+                <button onclick="switchCodexTab('codex')" id="codexTabBtn-codex" class="py-2 rounded-xl bg-slate-800 text-slate-300 font-bold">🐉 전체 실물 도감 (<span id="codexProgressBadge">1/48</span>)</button>
+            </div>
+            <div id="codexPane-roster" class="flex-1 overflow-y-auto space-y-2.5 pr-1 text-xs scrollable-ui">
+                <div class="bg-slate-900/95 p-2.5 rounded-2xl border border-emerald-500/40">
+                    <div class="font-black text-emerald-300 mb-1.5">⚔️ 정예 출격 4인 파티</div>
+                    <div id="activeSquadGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
+                </div>
+                <div class="bg-slate-900/95 p-2.5 rounded-2xl border border-cyan-500/40 space-y-2">
+                    <div class="flex flex-wrap items-center justify-between gap-1">
+                        <span class="font-black text-cyan-300">🏰 성안 가상 보관소 & 5대 보직</span>
+                        <button onclick="bulkSalvageLowTierGarrison()" class="px-2 py-1 rounded-lg bg-amber-600 text-slate-950 font-black text-[10px]">✨ N~R 일괄 환원</button>
+                    </div>
+                    <div id="virtualGarrisonGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
+                </div>
+            </div>
+            <div id="codexPane-codex" class="hidden flex-1 overflow-y-auto pr-1 text-xs scrollable-ui">
+                <div id="collectionCodexGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-2"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 연합 레이드 모달 -->
+    <div id="mythicRaidModal" class="hidden fixed inset-0 z-50 bg-slate-950/92 backdrop-blur-md flex items-center justify-center p-3 scrollable-ui">
+        <div class="rpg-panel max-w-2xl w-full max-h-[88vh] rounded-3xl p-4 flex flex-col border-2 border-rose-500 space-y-3">
+            <div class="flex items-center justify-between pb-2 border-b border-slate-800">
+                <h2 class="text-base font-black text-rose-300">🔥 초고난도 신화 연합 레이드</h2>
+                <button onclick="toggleModal('mythicRaidModal')" class="px-2.5 py-1 rounded-lg bg-slate-800 text-xs font-bold">닫기 ✕</button>
+            </div>
+            <div class="bg-slate-900/95 p-2.5 rounded-2xl border border-indigo-500/50 space-y-1.5 text-xs">
+                <div class="flex items-center justify-between">
+                    <span class="font-black text-indigo-300">🤝 동맹국 연합 원정대 집결</span>
+                    <button onclick="askAlliesForRaidSupport()" class="px-2.5 py-1 rounded-lg bg-indigo-600 text-white font-black text-[10px]">📨 동맹국 참전 요청</button>
+                </div>
+                <div id="raidAllyResponses" class="space-y-1 text-[11px] max-h-24 overflow-y-auto"></div>
+            </div>
+            <div id="mythicRaidList" class="flex-1 overflow-y-auto space-y-2 pr-1 text-xs scrollable-ui"></div>
+        </div>
+    </div>
+
+    <!-- 이슈 & 백성 명부 모달 -->
+    <div id="issuesCitizensModal" class="hidden fixed inset-0 z-50 bg-slate-950/92 backdrop-blur-md flex items-center justify-center p-3 scrollable-ui">
+        <div class="rpg-panel max-w-2xl w-full max-h-[88vh] rounded-3xl p-4 flex flex-col border-2 border-amber-400 space-y-3">
+            <div class="flex items-center justify-between pb-2 border-b border-slate-800">
+                <h2 class="text-base font-black text-amber-300">📰 왕국 실시간 이슈 · 백성 명부 · 50개국 순위</h2>
+                <button onclick="toggleModal('issuesCitizensModal')" class="px-2.5 py-1 rounded-lg bg-slate-800 text-xs font-bold">닫기 ✕</button>
+            </div>
+            <div class="grid grid-cols-3 gap-1.5 text-xs">
+                <button onclick="switchIssueTab('issues')" id="tabBtn-issues" class="py-2 rounded-xl bg-amber-600 text-slate-950 font-black">🚨 이슈</button>
+                <button onclick="switchIssueTab('citizens')" id="tabBtn-citizens" class="py-2 rounded-xl bg-slate-800 text-slate-300 font-bold">🧑‍🌾 백성 명부</button>
+                <button onclick="switchIssueTab('realm')" id="tabBtn-realm" class="py-2 rounded-xl bg-slate-800 text-slate-300 font-bold">👑 50국 순위</button>
+            </div>
+            <div id="tabPane-issues" class="flex-1 overflow-y-auto space-y-2 pr-1 text-xs scrollable-ui">
+                <div id="liveIssuesContainer" class="space-y-2"></div>
+            </div>
+            <div id="tabPane-citizens" class="hidden flex-1 overflow-y-auto space-y-2 pr-1 text-xs scrollable-ui">
+                <button onclick="rewardMyCitizens()" class="w-full py-1.5 rounded-lg bg-emerald-600 text-white font-black text-xs">🎁 전체 백성 포상금 하사 (100💎 · 충성도↑)</button>
+                <div id="citizenDirectoryGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
+            </div>
+            <div id="tabPane-realm" class="hidden flex-1 overflow-y-auto space-y-2 pr-1 text-xs scrollable-ui">
+                <div id="realmSummaryCards" class="space-y-2"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 카드팩 소환 모달 -->
+    <div id="cardPackModal" class="hidden fixed inset-0 z-50 bg-slate-950/92 backdrop-blur-md flex items-center justify-center p-3 scrollable-ui">
+        <div class="rpg-panel max-w-xl w-full max-h-[88vh] rounded-3xl p-4 flex flex-col border-2 border-amber-400 space-y-3">
+            <div class="flex items-center justify-between pb-2 border-b border-slate-800">
+                <h2 class="text-base font-black text-amber-300">🃏 신화 몬스터 카드팩 소환 (N ~ LR)</h2>
+                <button onclick="toggleModal('cardPackModal')" class="px-2.5 py-1 rounded-lg bg-slate-800 text-xs font-bold">닫기 ✕</button>
+            </div>
+            <div class="grid grid-cols-3 gap-2 text-xs">
+                <button onclick="openMonsterCardPack('basic', 1)" class="p-2.5 rounded-2xl bg-slate-900 border-2 border-sky-400/60 flex flex-col items-center">
+                    <span class="text-2xl">📘</span><span class="font-black text-sky-200 mt-1">모험가 팩</span><span class="mt-1 px-2 py-0.5 rounded-full bg-sky-900 text-cyan-200 font-bold text-[10px]">120 💎</span>
+                </button>
+                <button onclick="openMonsterCardPack('mythic', 1)" class="p-2.5 rounded-2xl bg-purple-950/70 border-2 border-amber-400 flex flex-col items-center">
+                    <span class="text-2xl">📙</span><span class="font-black text-amber-200 mt-1">신화 팩</span><span class="mt-1 px-2 py-0.5 rounded-full bg-amber-600 text-slate-950 font-black text-[10px]">400 💎</span>
+                </button>
+                <button onclick="openMonsterCardPack('mythic', 5)" class="p-2.5 rounded-2xl bg-rose-950/70 border-2 border-pink-400 flex flex-col items-center">
+                    <span class="text-2xl">👑</span><span class="font-black text-pink-200 mt-1">황홀 5연속</span><span class="mt-1 px-2 py-0.5 rounded-full bg-pink-500 text-slate-950 font-black text-[10px]">1,800 💎</span>
+                </button>
+            </div>
+            <div id="cardPackResultArea" class="flex-1 overflow-y-auto min-h-[180px] bg-slate-950/80 rounded-2xl p-3 border border-slate-800 flex flex-wrap items-center justify-center gap-2 scrollable-ui">
+                <div class="text-center text-xs text-slate-400 py-8">위 카드팩을 선택해 신수를 소환하세요! ✨</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 시작 타이틀 모달 -->
+    <div id="startModal" class="fixed inset-0 z-50 bg-slate-950/92 backdrop-blur-md flex items-center justify-center p-3 scrollable-ui">
+        <div class="rpg-panel max-w-md w-full rounded-3xl p-5 border-2 border-amber-400 shadow-2xl space-y-3.5">
+            <div class="text-center space-y-1">
+                <div class="inline-block px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-300 text-[11px] font-bold">
+                    🏰 v17 외부 PNG 로더 + 고밀도 픽셀 아트 & 반응형 에디션
+                </div>
+                <h1 class="text-2xl font-black text-transparent bg-clip-text bg-gradient-to-r from-amber-200 via-yellow-400 to-orange-400">
+                    신화 영지전: 올림푸스의 지배자
+                </h1>
+                <p class="text-xs text-slate-300 leading-relaxed">
+                    스테인드글라스 왕국 성채와 빗살 지붕 마을, 8종 개성 몬스터와 함께<br>
+                    50개 왕국을 통합하고 <b>올림푸스 신들</b>을 정복하세요!
+                </p>
+            </div>
+            <div class="grid grid-cols-3 gap-1.5 text-xs">
+                <button type="button" onclick="selectHeroClass('blade')" id="cls-blade" class="p-2 rounded-xl bg-blue-950/70 border-2 border-blue-400 text-left">
+                    <div class="font-bold text-blue-200">⚔️ 패왕 검사</div><div class="text-[10px] text-slate-400">고체력·강력 검기</div>
+                </button>
+                <button type="button" onclick="selectHeroClass('tamer')" id="cls-tamer" class="p-2 rounded-xl bg-slate-900/80 border border-slate-700 text-left">
+                    <div class="font-bold text-emerald-300">🔮 신수 조련사</div><div class="text-[10px] text-slate-400">포획률 +15%</div>
+                </button>
+                <button type="button" onclick="selectHeroClass('mage')" id="cls-mage" class="p-2 rounded-xl bg-slate-900/80 border border-slate-700 text-left">
+                    <div class="font-bold text-purple-300">🔥 천명 마도사</div><div class="text-[10px] text-slate-400">광역 폭발 마법</div>
+                </button>
+            </div>
+            <div class="flex flex-col gap-2 pt-1">
+                <input type="text" id="playerNameInput" value="태초의 왕국" maxlength="10" placeholder="왕국/군주 이름" class="w-full px-3 py-2.5 rounded-xl bg-slate-900 border border-amber-500/50 text-sm text-white text-center font-bold">
+                <div class="flex gap-2">
+                    <button onclick="startNewGame()" class="flex-1 py-3 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 text-slate-950 font-black text-sm shadow-lg">⚔️ 신화 대륙 출정</button>
+                    <button id="btnContinueSave" onclick="loadSavedGame()" class="hidden flex-1 py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 text-slate-950 font-black text-sm shadow-lg">💾 이어하기</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+<script>
+// ============================================================================
+// 1. EXTERNAL PNG ASSET LOADER + CRISP PIXEL-ART FALLBACK ENGINE
+// ============================================================================
+const ExternalAssets = {};
+(function preloadExternalAssets() {
+    const map = {
+        castle: './assets/castle.png',
+        house: './assets/house.png',
+        hero: './assets/hero.png',
+        monsters: './assets/monsters.png',
+        grass: './assets/grass.png'
+    };
+    Object.entries(map).forEach(([k, src]) => {
+        const img = new Image();
+        img.onload = () => { ExternalAssets[k] = img; };
+        img.onerror = () => { ExternalAssets[k] = null; };
+        img.src = src;
+    });
+})();
+
+const ArtSprites = {};
+const CelSpriteCache = {};
+
+function createOffscreen(w, h, drawFn) {
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const g = c.getContext('2d');
+    g.imageSmoothingEnabled = false;
+    drawFn(g, w, h);
+    return c;
+}
+
+function getCelHumanSprite(roleType, mainCol, capeCol, hairCol, dir = 'down', frame = 0) {
+    const key = `hum_${roleType}_${mainCol}_${capeCol}_${hairCol}_${dir}_${frame}`;
+    if (CelSpriteCache[key]) return CelSpriteCache[key];
+
+    const c = createOffscreen(64, 72, (g) => {
+        const ink = '#1a1523', bob = frame === 1 ? -2 : 0, legSwing = frame === 1 ? 3 : -2;
+        g.save();
+        if (dir === 'left') { g.translate(64, 0); g.scale(-1, 1); }
+        const isSide = (dir === 'left' || dir === 'right'), isBack = (dir === 'up');
+
+        g.fillStyle = 'rgba(15, 23, 42, 0.35)';
+        g.beginPath(); g.ellipse(32, 64, 15, 6, 0, 0, Math.PI * 2); g.fill();
+
+        if (capeCol) {
+            g.fillStyle = capeCol; g.strokeStyle = ink; g.lineWidth = 2.2;
+            g.beginPath();
+            if (isSide) { g.moveTo(28, 30 + bob); g.quadraticCurveTo(10, 42 + bob, 12 - frame * 2, 56); g.lineTo(26, 54); }
+            else { g.moveTo(20, 30 + bob); g.lineTo(14 - frame, 57); g.lineTo(50 + frame, 57); g.lineTo(44, 30 + bob); }
+            g.closePath(); g.fill(); g.stroke();
+        }
+
+        g.lineWidth = 2.2; g.strokeStyle = ink; g.fillStyle = '#334155';
+        g.beginPath(); g.roundRect(23, 48 + legSwing * 0.4, 7, 14, 3); g.fill(); g.stroke();
+        g.beginPath(); g.roundRect(34, 48 - legSwing * 0.4, 7, 14, 3); g.fill(); g.stroke();
+
+        g.fillStyle = mainCol;
+        g.beginPath(); g.roundRect(21, 29 + bob, 22, 21, 5); g.fill(); g.stroke();
+        if (roleType === 'king' || roleType === 'heir') {
+            g.fillStyle = '#e2e8f0'; g.beginPath(); g.roundRect(24, 31 + bob, 16, 10, 3); g.fill(); g.stroke();
+            g.fillStyle = '#facc15'; g.fillRect(21, 44 + bob, 22, 4);
+        }
+
+        if (roleType === 'king' || roleType === 'soldier' || roleType === 'heir') {
+            g.save(); g.translate(isSide ? 42 : 46, 38 + bob); g.rotate(isSide ? -0.55 : -0.35);
+            g.fillStyle = '#38bdf8'; g.strokeStyle = ink; g.lineWidth = 2;
+            g.beginPath(); g.moveTo(-3, 0); g.lineTo(-3, -24); g.lineTo(0, -30); g.lineTo(3, -24); g.lineTo(3, 0); g.closePath(); g.fill(); g.stroke();
+            g.fillStyle = '#facc15'; g.fillRect(-6, 0, 12, 3.5);
+            g.restore();
+        }
+
+        g.fillStyle = '#fed7aa'; g.strokeStyle = ink; g.lineWidth = 2.2;
+        g.beginPath(); g.arc(32, 19 + bob, 11.5, 0, Math.PI * 2); g.fill(); g.stroke();
+
+        g.fillStyle = hairCol;
+        g.beginPath(); g.moveTo(20, 20 + bob); g.quadraticCurveTo(19, 6 + bob, 32, 6 + bob); g.quadraticCurveTo(45, 6 + bob, 44, 20 + bob);
+        if (!isBack) { g.lineTo(41, 14 + bob); g.lineTo(36, 17 + bob); g.lineTo(32, 12 + bob); g.lineTo(27, 17 + bob); g.lineTo(23, 14 + bob); }
+        g.closePath(); g.fill(); g.stroke();
+
+        if (!isBack) {
+            const ex = isSide ? 4 : 0;
+            g.fillStyle = '#0f172a';
+            g.beginPath(); g.ellipse(27.5 + ex, 21 + bob, 2, 2.8, 0, 0, Math.PI * 2); g.fill();
+            g.beginPath(); g.ellipse(36.5 + ex, 21 + bob, 2, 2.8, 0, 0, Math.PI * 2); g.fill();
+            g.fillStyle = '#ffffff'; g.fillRect(27 + ex, 19.5 + bob, 1.4, 1.4); g.fillRect(36 + ex, 19.5 + bob, 1.4, 1.4);
+        }
+
+        if (roleType === 'king' || roleType === 'heir') {
+            g.fillStyle = '#facc15'; g.strokeStyle = ink; g.lineWidth = 1.8;
+            g.beginPath(); g.moveTo(24, 9 + bob); g.lineTo(23, 3 + bob); g.lineTo(28, 6 + bob); g.lineTo(32, 2 + bob); g.lineTo(36, 6 + bob); g.lineTo(41, 3 + bob); g.lineTo(40, 9 + bob); g.closePath(); g.fill(); g.stroke();
+        }
+        g.restore();
+    });
+    CelSpriteCache[key] = c;
+    return c;
+}
+
+function getCelMonsterSprite(m, dir = 'right', frame = 0) {
+    const arch = m.spriteArch || m.shape || 'canine';
+    const key = `mon_${m.typeId}_${arch}_${m.color}_${dir}_${frame}`;
+    if (CelSpriteCache[key]) return CelSpriteCache[key];
+
+    const c = createOffscreen(96, 96, (g) => {
+        const ink = '#1a1523', col = m.color || '#38bdf8', sub = m.subColor || '#fef08a';
+        const bob = frame === 1 ? -2.5 : 0, wingFlap = frame === 1 ? -6 : 4;
+        g.save();
+        if (dir === 'left') { g.translate(96, 0); g.scale(-1, 1); }
+        const isBack = (dir === 'up');
+
+        g.fillStyle = 'rgba(15, 23, 42, 0.36)';
+        g.beginPath(); g.ellipse(48, 82, 26, 10, 0, 0, Math.PI * 2); g.fill();
+        g.strokeStyle = ink; g.lineWidth = 2.4; g.lineJoin = 'round'; g.lineCap = 'round';
+
+        if (arch === 'griffin') {
+            g.fillStyle = sub;
+            g.beginPath(); g.moveTo(42, 42 + bob); g.quadraticCurveTo(22, 14 + wingFlap, 14, 28 + wingFlap); g.quadraticCurveTo(26, 38, 38, 46 + bob); g.closePath(); g.fill(); g.stroke();
+            g.fillStyle = col; g.beginPath(); g.ellipse(44, 58 + bob, 20, 12, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+            [[29, 66], [36, 68], [52, 67], [59, 66]].forEach(([lx, ly]) => { g.beginPath(); g.roundRect(lx - 3, ly, 6, 13, 2); g.fill(); g.stroke(); });
+            g.beginPath(); g.arc(58, 40 + bob, 13, 0, Math.PI * 2); g.fill(); g.stroke();
+            g.fillStyle = sub;
+            g.beginPath(); g.moveTo(46, 44 + bob); g.quadraticCurveTo(26, 18 - wingFlap, 16, 36 - wingFlap); g.lineTo(32, 50); g.closePath(); g.fill(); g.stroke();
+            if (!isBack) {
+                g.fillStyle = '#f59e0b'; g.beginPath(); g.moveTo(69, 37 + bob); g.lineTo(79, 41 + bob); g.lineTo(69, 45 + bob); g.closePath(); g.fill(); g.stroke();
+                g.fillStyle = '#0f172a'; g.beginPath(); g.arc(62, 37 + bob, 2.2, 0, Math.PI * 2); g.fill();
+            }
+        } else if (arch === 'scorpion') {
+            [34, 44, 54].forEach((lx, i) => {
+                const sw = (i + frame) % 2 === 0 ? -2 : 2;
+                g.beginPath(); g.moveTo(lx, 62 + bob); g.lineTo(lx - 5, 76 + sw); g.moveTo(lx + 4, 62 + bob); g.lineTo(lx + 9, 76 - sw); g.stroke();
+            });
+            [[28, 56], [19, 46], [18, 32], [26, 20], [38, 15]].forEach(([tx, ty], idx) => {
+                g.fillStyle = idx % 2 === 0 ? col : '#451a03'; g.beginPath(); g.arc(tx, ty + bob, 6.5 - idx * 0.5, 0, Math.PI * 2); g.fill(); g.stroke();
+            });
+            g.fillStyle = '#fde047'; g.beginPath(); g.moveTo(42, 13 + bob); g.lineTo(52, 18 + bob); g.lineTo(41, 20 + bob); g.closePath(); g.fill(); g.stroke();
+            g.fillStyle = col; g.beginPath(); g.ellipse(46, 58 + bob, 20, 12, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+            g.fillStyle = '#9a3412'; g.beginPath(); g.ellipse(68, 52 + bob, 10, 6, -0.3, 0, Math.PI * 2); g.fill(); g.stroke();
+            g.beginPath(); g.ellipse(64, 64 + bob, 11, 6.5, 0.2, 0, Math.PI * 2); g.fill(); g.stroke();
+        } else if (arch === 'plant') {
+            g.fillStyle = col;
+            g.beginPath(); g.roundRect(22, 44 + bob, 10, 16, 5); g.fill(); g.stroke();
+            g.beginPath(); g.roundRect(64, 44 + bob, 10, 16, 5); g.fill(); g.stroke();
+            g.beginPath(); g.roundRect(35, 66, 9, 14, 4); g.fill(); g.stroke();
+            g.beginPath(); g.roundRect(52, 66, 9, 14, 4); g.fill(); g.stroke();
+            g.beginPath(); g.roundRect(30, 28 + bob, 36, 42, 16); g.fill(); g.stroke();
+            g.fillStyle = sub;
+            [[-7, -2], [7, -2], [0, -7], [-4, 3], [4, 3]].forEach(([fx, fy]) => { g.beginPath(); g.arc(48 + fx, 23 + fy + bob, 5, 0, Math.PI * 2); g.fill(); g.stroke(); });
+            if (!isBack) { g.fillStyle = '#0f172a'; g.beginPath(); g.arc(42, 45 + bob, 2.5, 0, Math.PI * 2); g.arc(54, 45 + bob, 2.5, 0, Math.PI * 2); g.fill(); }
+        } else if (arch === 'insect') {
+            g.fillStyle = col; g.beginPath(); g.ellipse(34, 58 + bob, 18, 9, -0.35, 0, Math.PI * 2); g.fill(); g.stroke();
+            g.beginPath(); g.roundRect(44, 36 + bob, 12, 20, 5); g.fill(); g.stroke();
+            g.fillStyle = sub; g.beginPath(); g.moveTo(54, 44 + bob); g.lineTo(70, 38 + bob); g.lineTo(64, 54 + bob); g.closePath(); g.fill(); g.stroke();
+            g.fillStyle = col; g.beginPath(); g.arc(54, 31 + bob, 8, 0, Math.PI * 2); g.fill(); g.stroke();
+            if (!isBack) { g.fillStyle = '#ef4444'; g.beginPath(); g.arc(58, 30 + bob, 2.8, 0, Math.PI * 2); g.fill(); }
+        } else if (arch === 'kitsune') {
+            for (let t = -2; t <= 2; t++) {
+                g.save(); g.translate(28, 56 + bob); g.rotate(t * 0.28 - 0.35);
+                g.fillStyle = col; g.beginPath(); g.ellipse(-12, 0, 14, 5.5, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+                g.fillStyle = sub; g.beginPath(); g.arc(-21, 0, 4.5, 0, Math.PI * 2); g.fill(); g.restore();
+            }
+            g.fillStyle = col; g.beginPath(); g.ellipse(46, 58 + bob, 17, 10, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+            g.beginPath(); g.arc(58, 42 + bob, 12, 0, Math.PI * 2); g.fill(); g.stroke();
+            g.beginPath(); g.moveTo(50, 33 + bob); g.lineTo(48, 19 + bob); g.lineTo(56, 30 + bob); g.closePath(); g.fill(); g.stroke();
+            g.beginPath(); g.moveTo(58, 32 + bob); g.lineTo(63, 18 + bob); g.lineTo(66, 32 + bob); g.closePath(); g.fill(); g.stroke();
+            if (!isBack) { g.fillStyle = sub; g.beginPath(); g.arc(63, 41 + bob, 2.3, 0, Math.PI * 2); g.fill(); }
+        } else if (arch === 'frog') {
+            g.fillStyle = col; g.beginPath(); g.ellipse(48, 58 + bob, 22, 14, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+            g.fillStyle = sub; g.beginPath(); g.arc(38, 44 + bob, 6, 0, Math.PI * 2); g.arc(58, 44 + bob, 6, 0, Math.PI * 2); g.fill(); g.stroke();
+            if (!isBack) { g.fillStyle = '#0f172a'; g.beginPath(); g.arc(39, 44 + bob, 2.5, 0, Math.PI * 2); g.arc(59, 44 + bob, 2.5, 0, Math.PI * 2); g.fill(); }
+        } else if (arch === 'manticore') {
+            g.fillStyle = col; g.beginPath(); g.ellipse(48, 58 + bob, 22, 16, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+            [[-16, -24], [0, -32], [16, -22]].forEach(([ox, oy]) => {
+                const hx = 48 + ox, hy = 46 + oy + bob;
+                g.strokeStyle = ink; g.lineWidth = 8; g.beginPath(); g.moveTo(48 + ox * 0.4, 48 + bob); g.lineTo(hx, hy); g.stroke();
+                g.strokeStyle = col; g.lineWidth = 5; g.stroke();
+                g.fillStyle = col; g.strokeStyle = ink; g.lineWidth = 2.2; g.beginPath(); g.ellipse(hx + 3, hy, 9, 6.5, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+            });
+        } else {
+            g.fillStyle = col;
+            g.beginPath(); g.roundRect(20, 38 + bob, 11, 24, 5); g.fill(); g.stroke();
+            g.beginPath(); g.roundRect(65, 38 + bob, 11, 24, 5); g.fill(); g.stroke();
+            g.beginPath(); g.roundRect(33, 64, 11, 16, 4); g.fill(); g.stroke();
+            g.beginPath(); g.roundRect(52, 64, 11, 16, 4); g.fill(); g.stroke();
+            g.beginPath(); g.roundRect(28, 32 + bob, 40, 34, 10); g.fill(); g.stroke();
+            g.beginPath(); g.arc(48, 25 + bob, 12, 0, Math.PI * 2); g.fill(); g.stroke();
+            g.fillStyle = '#fef3c7';
+            g.beginPath(); g.moveTo(37, 22 + bob); g.quadraticCurveTo(22, 16 + bob, 26, 7 + bob); g.lineTo(39, 18 + bob); g.closePath(); g.fill(); g.stroke();
+            g.beginPath(); g.moveTo(59, 22 + bob); g.quadraticCurveTo(74, 16 + bob, 70, 7 + bob); g.lineTo(57, 18 + bob); g.closePath(); g.fill(); g.stroke();
+            if (!isBack) { g.fillStyle = '#fde047'; g.beginPath(); g.arc(43, 24 + bob, 2.3, 0, Math.PI * 2); g.arc(53, 24 + bob, 2.3, 0, Math.PI * 2); g.fill(); }
+        }
+        g.restore();
+    });
+    CelSpriteCache[key] = c;
+    return c;
+}
+
+function bakeAllCelShadedSprites() {
+    const bakeBiomeTile = (baseCol, grassDark, grassLight, sandPatch, hasFlowers) => createOffscreen(256, 256, (g) => {
+        g.fillStyle = baseCol; g.fillRect(0, 0, 256, 256);
+        if (sandPatch) {
+            [[48, 64, 24, 14], [184, 176, 28, 16]].forEach(([sx, sy, rw, rh]) => {
+                g.fillStyle = '#d6c78e'; g.beginPath(); g.ellipse(sx, sy, rw, rh, 0.2, 0, Math.PI * 2); g.fill();
+            });
+        }
+        for (let i = 0; i < 42; i++) {
+            const gx = (i * 67 + 10) % 244, gy = (i * 113 + 14) % 244;
+            g.fillStyle = i % 2 === 0 ? grassLight : grassDark;
+            g.fillRect(gx, gy, 2, 4); g.fillRect(gx - 2, gy + 1, 2, 3); g.fillRect(gx + 2, gy + 1, 2, 3);
+        }
+        if (hasFlowers) {
+            const cols = ['#fb923c', '#facc15', '#ffffff', '#c084fc', '#f43f5e'];
+            for (let f = 0; f < 16; f++) {
+                const fx = (f * 97 + 18) % 240, fy = (f * 151 + 16) % 240;
+                g.fillStyle = cols[f % cols.length]; g.fillRect(fx - 2, fy, 5, 2); g.fillRect(fx, fy - 2, 2, 5);
+            }
+        }
+    });
+
+    ArtSprites.tiles = {
+        c_meadow: bakeBiomeTile('#7ec850', '#4f9a32', '#9be068', true, true),
+        c_frost: bakeBiomeTile('#93c5fd', '#60a5fa', '#dbeafe', false, false),
+        c_swamp: bakeBiomeTile('#312e81', '#1e1b4b', '#4338ca', false, false),
+        c_volcano: bakeBiomeTile('#7f1d1d', '#450a0a', '#991b1b', false, false),
+        c_ruins: bakeBiomeTile('#854d0e', '#713f12', '#a16207', true, false),
+        c_celestial: bakeBiomeTile('#eab308', '#ca8a04', '#fef08a', true, true)
+    };
+
+    const makeLushTree = (cDark, cMid, cLight, isPine) => createOffscreen(72, 88, (g) => {
+        const ink = '#1e293b';
+        g.fillStyle = 'rgba(15, 23, 42, 0.34)'; g.beginPath(); g.ellipse(36, 78, 22, 8, 0, 0, Math.PI * 2); g.fill();
+        g.fillStyle = ink; g.fillRect(30, 56, 12, 22); g.fillStyle = '#78350f'; g.fillRect(32, 56, 8, 20);
+        if (isPine) {
+            [[36, 56, 26], [36, 40, 21], [36, 24, 15]].forEach(([cx, cy, w]) => {
+                g.fillStyle = ink; g.beginPath(); g.moveTo(cx, cy - 18); g.lineTo(cx - w - 2, cy + 8); g.lineTo(cx + w + 2, cy + 8); g.closePath(); g.fill();
+                g.fillStyle = cDark; g.beginPath(); g.moveTo(cx, cy - 15); g.lineTo(cx - w, cy + 6); g.lineTo(cx + w, cy + 6); g.closePath(); g.fill();
+                g.fillStyle = cMid; g.beginPath(); g.moveTo(cx, cy - 15); g.lineTo(cx - w + 4, cy + 2); g.lineTo(cx + w - 4, cy + 2); g.closePath(); g.fill();
+                g.fillStyle = cLight; g.beginPath(); g.moveTo(cx, cy - 14); g.lineTo(cx - w * 0.45, cy - 3); g.lineTo(cx + w * 0.45, cy - 3); g.closePath(); g.fill();
+            });
+        } else {
+            g.fillStyle = ink; g.beginPath(); g.arc(36, 36, 24, 0, Math.PI * 2); g.fill();
+            g.fillStyle = cDark; g.beginPath(); g.arc(36, 38, 22, 0, Math.PI * 2); g.fill();
+            g.fillStyle = cMid; g.beginPath(); g.arc(36, 33, 19, 0, Math.PI * 2); g.fill();
+            g.fillStyle = cLight; g.beginPath(); g.arc(33, 27, 12, 0, Math.PI * 2); g.fill();
+        }
+    });
+    ArtSprites.treeGreen = makeLushTree('#2d6a4f', '#52b788', '#95d5b2', false);
+    ArtSprites.treePine = makeLushTree('#1b4332', '#2d6a4f', '#52b788', true);
+
+    ArtSprites.cliffWall = createOffscreen(128, 44, (g) => {
+        const ink = '#1e293b';
+        g.fillStyle = ink; g.fillRect(0, 4, 128, 36);
+        g.fillStyle = '#4f9a32'; g.fillRect(0, 2, 128, 8);
+        for (let r = 0; r < 3; r++) {
+            for (let c = 0; c < 6; c++) {
+                const x = c * 22 + (r % 2) * 8 - 4, y = 10 + r * 9;
+                g.fillStyle = ink; g.fillRect(x, y, 20, 8);
+                g.fillStyle = '#64748b'; g.fillRect(x + 1, y + 1, 18, 6);
+                g.fillStyle = '#94a3b8'; g.fillRect(x + 2, y + 1, 14, 2);
+            }
+        }
+    });
+
+    ArtSprites.stoneBridge = createOffscreen(136, 84, (g) => {
+        const ink = '#1e293b';
+        g.fillStyle = ink; g.fillRect(12, 18, 112, 48);
+        for (let i = 0; i < 11; i++) { g.fillStyle = i % 2 === 0 ? '#eab308' : '#d97706'; g.fillRect(14 + i * 10, 22, 8, 40); }
+        g.fillStyle = ink; g.fillRect(10, 12, 116, 8); g.fillRect(10, 64, 116, 8);
+        g.fillStyle = '#b45309'; g.fillRect(12, 14, 112, 4); g.fillRect(12, 66, 112, 4);
+    });
+
+    const buildDetailedVillageCottage = (roofMain, roofLight, roofDark) => createOffscreen(132, 120, (g) => {
+        const ink = '#1e293b';
+        g.fillStyle = 'rgba(15, 23, 42, 0.34)'; g.beginPath(); g.ellipse(66, 104, 48, 12, 0, 0, Math.PI * 2); g.fill();
+        g.fillStyle = ink; g.fillRect(84, 16, 16, 26); g.fillStyle = '#64748b'; g.fillRect(86, 18, 12, 22);
+        g.fillStyle = ink; g.fillRect(26, 56, 76, 44); g.fillStyle = '#f5f0dc'; g.fillRect(28, 58, 72, 40);
+        g.fillStyle = ink; g.fillRect(72, 72, 16, 26); g.fillStyle = '#ea580c'; g.fillRect(74, 74, 12, 24);
+        g.fillStyle = ink; g.fillRect(38, 70, 18, 14); g.fillStyle = '#38bdf8'; g.fillRect(40, 72, 14, 10);
+        g.fillStyle = ink; g.beginPath(); g.moveTo(46, 16); g.lineTo(18, 58); g.lineTo(108, 58); g.lineTo(86, 22); g.closePath(); g.fill();
+        g.fillStyle = roofMain; g.beginPath(); g.moveTo(46, 19); g.lineTo(22, 55); g.lineTo(104, 55); g.lineTo(84, 25); g.closePath(); g.fill();
+        g.strokeStyle = roofDark; g.lineWidth = 1.5;
+        for (let rx = 32; rx <= 96; rx += 7) { g.beginPath(); g.moveTo(rx, 54); g.lineTo(rx - 6, 24); g.stroke(); }
+        g.strokeStyle = roofLight; g.lineWidth = 2; g.beginPath(); g.moveTo(46, 20); g.lineTo(24, 53); g.stroke();
+        g.fillStyle = '#2d6a4f'; g.fillRect(54, 34, 14, 8); g.fillRect(62, 42, 20, 10);
+        g.fillStyle = ink; g.fillRect(14, 82, 8, 18); g.fillStyle = '#dc2626'; g.fillRect(15, 83, 6, 8);
+    });
+
+    const buildGrandRoyalPalace = (bannerMain, roofMain, isPlayer) => createOffscreen(184, 176, (g) => {
+        const ink = '#1e293b';
+        g.fillStyle = 'rgba(15, 23, 42, 0.38)'; g.beginPath(); g.ellipse(92, 158, 76, 16, 0, 0, Math.PI * 2); g.fill();
+        g.fillStyle = ink; g.fillRect(24, 58, 136, 92); g.fillStyle = '#cbd5e1'; g.fillRect(26, 60, 132, 88);
+        [36, 56, 114, 134].forEach((wx, idx) => {
+            g.fillStyle = ink; g.beginPath(); g.arc(wx + 7, 78, 7, Math.PI, 0); g.lineTo(wx + 14, 96); g.lineTo(wx, 96); g.closePath(); g.fill();
+            g.fillStyle = idx % 2 === 0 ? '#38bdf8' : '#facc15'; g.fillRect(wx + 2, 78, 5, 16);
+            g.fillStyle = idx % 2 === 0 ? '#f43f5e' : '#a855f7'; g.fillRect(wx + 7, 78, 5, 16);
+        });
+        [42, 128].forEach(bx => { g.fillStyle = ink; g.fillRect(bx, 102, 14, 24); g.fillStyle = bannerMain; g.fillRect(bx + 1, 103, 12, 21); });
+        g.fillStyle = ink; g.fillRect(68, 28, 48, 124); g.fillStyle = '#e2e8f0'; g.fillRect(70, 30, 44, 120);
+        g.fillStyle = '#f59e0b'; g.fillRect(76, 104, 32, 48); g.fillStyle = '#dc2626'; g.fillRect(80, 108, 24, 44);
+        g.fillStyle = '#facc15'; for (let sy = 112; sy < 150; sy += 6) g.fillRect(80, sy, 24, 2);
+        g.fillStyle = ink; g.beginPath(); g.moveTo(92, 6); g.lineTo(62, 34); g.lineTo(122, 34); g.closePath(); g.fill();
+        g.fillStyle = roofMain; g.beginPath(); g.moveTo(92, 9); g.lineTo(66, 32); g.lineTo(118, 32); g.closePath(); g.fill();
+        g.fillStyle = '#facc15'; g.fillRect(91, 0, 2, 10); g.fillStyle = isPlayer ? '#38bdf8' : '#f43f5e'; g.fillRect(93, 0, 14, 7);
+    });
+
+    ArtSprites.houseRed = buildDetailedVillageCottage('#ea580c', '#fdba74', '#9a3412');
+    ArtSprites.manorBlue = buildDetailedVillageCottage('#d97706', '#fde047', '#92400e');
+    ArtSprites.castleGrand = buildGrandRoyalPalace('#dc2626', '#b91c1c', false);
+    ArtSprites.playerCastle = buildGrandRoyalPalace('#1d4ed8', '#0284c7', true);
+
+    ArtSprites.greekRuins = createOffscreen(120, 96, (g) => {
+        const ink = '#1e293b';
+        g.fillStyle = ink; g.fillRect(14, 68, 92, 16); g.fillStyle = '#64748b'; g.fillRect(16, 70, 88, 12);
+        [[24, 28, 42], [54, 28, 42], [84, 46, 24]].forEach(([x, y, h]) => {
+            g.fillStyle = ink; g.fillRect(x - 2, y - 2, 16, h + 4); g.fillStyle = '#cbd5e1'; g.fillRect(x, y, 12, h);
+        });
+        g.fillStyle = ink; g.fillRect(16, 18, 60, 12); g.fillStyle = '#cbd5e1'; g.fillRect(18, 20, 56, 8);
+    });
+
+    ArtSprites.campProps = createOffscreen(96, 72, (g) => {
+        const ink = '#1e293b';
+        [[20, 38], [36, 42]].forEach(([bx, by]) => {
+            g.fillStyle = ink; g.beginPath(); g.ellipse(bx, by, 10, 13, 0, 0, Math.PI * 2); g.fill();
+            g.fillStyle = '#92400e'; g.beginPath(); g.ellipse(bx, by, 8, 11, 0, 0, Math.PI * 2); g.fill();
+        });
+        g.fillStyle = '#f97316'; g.beginPath(); g.moveTo(65, 28); g.quadraticCurveTo(52, 46, 65, 52); g.quadraticCurveTo(78, 46, 65, 28); g.fill();
+        g.fillStyle = '#fde047'; g.beginPath(); g.arc(65, 45, 4, 0, Math.PI * 2); g.fill();
+    });
+
+    ArtSprites.woodenFence = createOffscreen(72, 36, (g) => {
+        const ink = '#1e293b';
+        g.fillStyle = ink; g.fillRect(4, 13, 64, 7); g.fillRect(4, 21, 64, 7);
+        g.fillStyle = '#92400e'; g.fillRect(6, 14, 60, 5); g.fillRect(6, 22, 60, 5);
+        [10, 34, 58].forEach(px => { g.fillStyle = ink; g.fillRect(px - 1, 7, 8, 26); g.fillStyle = '#b45309'; g.fillRect(px, 8, 6, 24); });
+    });
+
+    ArtSprites.stoneGate = createOffscreen(72, 60, (g) => {
+        const ink = '#1e293b';
+        g.fillStyle = ink; g.fillRect(8, 16, 18, 40); g.fillRect(46, 16, 18, 40);
+        g.fillStyle = '#94a3b8'; g.fillRect(10, 18, 14, 36); g.fillRect(48, 18, 14, 36);
+        g.fillStyle = ink; g.fillRect(4, 8, 64, 14); g.fillStyle = '#d97706'; g.fillRect(6, 10, 60, 10);
+    });
+}
+bakeAllCelShadedSprites();
+
+// ============================================================================
+// 2. WORLD DATA: 6 CONTINENTS, 48 MONSTERS, 50 KINGDOMS, OLYMPUS & ODYSSEY
+// ============================================================================
+const WORLD_WIDTH = 28000, WORLD_HEIGHT = 21000;
+const CONTINENTS = [
+    { id: 'c_meadow', name: '1. 에델 초원 대륙', recLv: 'Lv.1 ~ 30', bg: '#64b545', x: 900, y: 900, w: 7600, h: 5800, dockX: 4700, dockY: 3800, poly: [[0.08,0.04],[0.45,0.01],[0.88,0.06],[0.98,0.32],[0.92,0.72],[0.97,0.92],[0.62,0.98],[0.25,0.93],[0.03,0.76],[0.05,0.35]], desc: '초원 왕국들이 자리한 입문 대륙' },
+    { id: 'c_frost', name: '2. 노르드 설산 대륙', recLv: 'Lv.30 ~ 65', bg: '#93c5fd', x: 10200, y: 900, w: 7600, h: 5800, dockX: 14000, dockY: 3800, poly: [[0.04,0.12],[0.38,0.02],[0.78,0.05],[0.96,0.28],[0.94,0.68],[0.75,0.96],[0.42,0.91],[0.12,0.95],[0.02,0.58]], desc: '빙하 거인과 발키리가 군림하는 동토 대륙' },
+    { id: 'c_swamp', name: '3. 아케론 심연 대륙', recLv: 'Lv.65 ~ 100', bg: '#312e81', x: 900, y: 8000, w: 7600, h: 5800, dockX: 4700, dockY: 10900, poly: [[0.10,0.05],[0.55,0.02],[0.93,0.14],[0.97,0.52],[0.86,0.92],[0.48,0.97],[0.14,0.88],[0.02,0.48]], desc: '독안개 늪지와 히드라가 도사리는 어둠의 대륙' },
+    { id: 'c_volcano', name: '4. 무스펠 화산 대륙', recLv: 'Lv.100 ~ 135', bg: '#7f1d1d', x: 19500, y: 8000, w: 7600, h: 5800, dockX: 23300, dockY: 10900, poly: [[0.06,0.08],[0.52,0.03],[0.94,0.10],[0.98,0.48],[0.89,0.90],[0.50,0.96],[0.08,0.86],[0.02,0.44]], desc: '용암 지대와 수르트가 지배하는 화염 대륙' },
+    { id: 'c_ruins', name: '5. 황천·고대신화 대륙', recLv: 'Lv.135 ~ 170', bg: '#854d0e', x: 10200, y: 14800, w: 7600, h: 5400, dockX: 14000, dockY: 17500, poly: [[0.05,0.10],[0.48,0.02],[0.92,0.09],[0.97,0.55],[0.84,0.94],[0.45,0.98],[0.07,0.89],[0.02,0.45]], desc: '고대 초문명 유적과 원혼이 잠든 대륙' },
+    { id: 'c_celestial', name: '6. 아발론·올림푸스 성역', recLv: 'Lv.170 ~ 200', bg: '#ca8a04', x: 10200, y: 8000, w: 7600, h: 5800, dockX: 14000, dockY: 10900, poly: [[0.12,0.04],[0.50,0.01],[0.88,0.04],[0.97,0.50],[0.88,0.96],[0.50,0.99],[0.12,0.96],[0.03,0.50]], desc: '올림푸스 신들이 군림하는 천상 성역' }
+];
+
+const MONSTER_TYPES = [
+    { id: 'n_slime_baby', spriteArch: 'plant', rarity: 'N', role: '탱커', element: '자연', trait: '불사재생', name: '새싹 만드라고라', tier: 1, continents: ['c_meadow'], color: '#84cc16', subColor: '#22c55e', hp: 420, atk: 18, range: 42, speed: 125, atkSpeed: 1.0, baseCapture: 0.80, pop: 1, radius: 13, desc: '머리 위 새싹이 돋아난 초원의 정령.' },
+    { id: 'wolf', spriteArch: 'kitsune', rarity: 'N', role: '딜러', element: '얼음', trait: '광폭', name: '그림자 늑대', tier: 1, continents: ['c_meadow', 'c_frost'], color: '#334155', subColor: '#ef4444', hp: 240, atk: 28, range: 44, speed: 145, atkSpeed: 0.9, baseCapture: 0.75, pop: 1, radius: 13, desc: '날렵한 그림자 늑대.' },
+    { id: 'boar', spriteArch: 'titan', rarity: 'N', role: '탱커', element: '대지', trait: '가시갑주', name: '강철 멧돼지', tier: 1, continents: ['c_meadow', 'c_swamp'], color: '#92400e', subColor: '#fef3c7', hp: 360, atk: 20, range: 42, speed: 118, atkSpeed: 1.15, baseCapture: 0.72, pop: 1, radius: 13, desc: '근접 피해를 반사하는 멧돼지.' },
+    { id: 'scorpion', spriteArch: 'scorpion', rarity: 'N', role: '딜러', element: '독', trait: '흡혈', name: '용암 전갈', tier: 1, continents: ['c_volcano', 'c_swamp'], color: '#292524', subColor: '#f97316', hp: 260, atk: 32, range: 48, speed: 132, atkSpeed: 0.88, baseCapture: 0.70, pop: 1, radius: 13, desc: '용암 독침 꼬리를 휘두르는 전갈.' },
+    { id: 'eagle', spriteArch: 'griffin', rarity: 'N', role: '서포터', element: '바람', trait: '번개연쇄', name: '천공 페가수스', tier: 1, continents: ['c_celestial', 'c_frost'], color: '#f8fafc', subColor: '#bae6fd', hp: 250, atk: 26, range: 145, speed: 158, atkSpeed: 0.92, baseCapture: 0.72, pop: 1, radius: 13, desc: '순백의 날개말.' },
+    { id: 'kappa', spriteArch: 'frog', rarity: 'R', role: '서포터', element: '물', trait: '불사재생', name: '황금반점 독개구리', tier: 2, continents: ['c_swamp', 'c_meadow'], color: '#1d4ed8', subColor: '#facc15', hp: 1350, atk: 88, range: 170, speed: 135, atkSpeed: 0.98, baseCapture: 0.44, pop: 2, radius: 15, desc: '푸른 피부와 황금 반점을 지닌 양서류.' },
+    { id: 'r_charmeleon_drake', spriteArch: 'griffin', rarity: 'R', role: '딜러', element: '불꽃', trait: '광폭', name: '홍염 아기피닉스', tier: 2, continents: ['c_meadow', 'c_volcano'], color: '#f97316', subColor: '#fde047', hp: 1650, atk: 145, range: 195, speed: 152, atkSpeed: 0.88, baseCapture: 0.45, pop: 2, radius: 16, desc: '타오르는 날개를 지닌 불사조 후예.' },
+    { id: 'r_bulba_spirit', spriteArch: 'plant', rarity: 'R', role: '서포터', element: '자연', trait: '불사재생', name: '선인장 골렘', tier: 2, continents: ['c_meadow'], color: '#22c55e', subColor: '#f43f5e', hp: 2100, atk: 115, range: 205, speed: 125, atkSpeed: 0.95, baseCapture: 0.48, pop: 2, radius: 16, desc: '붉은 꽃에서 치유 포자를 뿌리는 선인장 거신.' },
+    { id: 'fox', spriteArch: 'kitsune', rarity: 'R', role: '딜러', element: '불꽃', trait: '흡혈', name: '백모 구미호', tier: 2, continents: ['c_meadow', 'c_ruins'], color: '#f8fafc', subColor: '#ef4444', hp: 1100, atk: 105, range: 215, speed: 135, atkSpeed: 0.98, baseCapture: 0.44, pop: 2, radius: 15, desc: '붉은 불꽃 꼬리를 휘날리는 백여우.' },
+    { id: 'tengu', spriteArch: 'insect', rarity: 'R', role: '딜러', element: '바람', trait: '번개연쇄', name: '거대 사마귀전사', tier: 2, continents: ['c_frost', 'c_ruins'], color: '#16a34a', subColor: '#bef264', hp: 1050, atk: 112, range: 190, speed: 155, atkSpeed: 0.88, baseCapture: 0.40, pop: 2, radius: 15, desc: '예리한 낫 앞다리의 사마귀 전사.' },
+    { id: 'minotaur', spriteArch: 'titan', rarity: 'R', role: '탱커', element: '대지', trait: '가시갑주', name: '미노타우로스', tier: 2, continents: ['c_ruins', 'c_volcano'], color: '#78350f', subColor: '#94a3b8', hp: 1850, atk: 112, range: 62, speed: 118, atkSpeed: 1.12, baseCapture: 0.38, pop: 2, radius: 18, desc: '양날 도끼를 휘두르는 미궁의 괴수.' },
+    { id: 'sr_pikachu_volt', spriteArch: 'kitsune', rarity: 'SR', role: '딜러', element: '번개', trait: '번개연쇄', name: '뇌전신수 피카볼트', tier: 3, continents: ['c_meadow', 'c_frost'], color: '#facc15', subColor: '#ef4444', hp: 4600, atk: 310, range: 225, speed: 192, atkSpeed: 0.72, baseCapture: 0.28, pop: 2, radius: 19, desc: '연쇄 번개로 적진을 감전시키는 뇌전 영수.' },
+    { id: 'unique_white_stag', spriteArch: 'griffin', rarity: 'SR', role: '서포터', element: '자연', trait: '번개연쇄', name: '성광의 백그리핀', tier: 3, continents: ['c_meadow', 'c_frost'], color: '#f8fafc', subColor: '#38bdf8', hp: 5400, atk: 265, range: 230, speed: 170, atkSpeed: 0.82, baseCapture: 0.32, pop: 2, radius: 20, desc: '순백의 사자 몸과 하늘빛 날개를 지닌 영물.' },
+    { id: 'hydra', spriteArch: 'manticore', rarity: 'SR', role: '딜러', element: '물', trait: '흡혈', name: '심연 청룡히드라', tier: 3, continents: ['c_swamp'], color: '#0284c7', subColor: '#bae6fd', hp: 5100, atk: 235, range: 210, speed: 105, atkSpeed: 0.98, baseCapture: 0.22, pop: 3, radius: 24, desc: '세 개의 푸른 용 머리를 지닌 바다 괴룡.' },
+    { id: 'valkyrie', spriteArch: 'griffin', rarity: 'SR', role: '딜러', element: '성광', trait: '번개연쇄', name: '전장의 발키리', tier: 3, continents: ['c_frost', 'c_celestial'], color: '#38bdf8', subColor: '#fde047', hp: 4100, atk: 270, range: 185, speed: 162, atkSpeed: 0.84, baseCapture: 0.23, pop: 3, radius: 21, desc: '빛의 창을 날리는 전쟁 처녀.' },
+    { id: 'ur_blaziken_king', spriteArch: 'titan', rarity: 'UR', role: '딜러', element: '불꽃', trait: '광폭', name: '용암마신 이프리트', tier: 4, continents: ['c_volcano'], color: '#7c2d12', subColor: '#fb923c', hp: 11500, atk: 690, range: 78, speed: 195, atkSpeed: 0.68, baseCapture: 0.16, pop: 3, radius: 30, desc: '용암 갑주를 두른 화염 투신.' },
+    { id: 'leviathan', spriteArch: 'manticore', rarity: 'UR', role: '딜러', element: '물', trait: '번개연쇄', name: '심해왕 리바이어던', tier: 4, continents: ['c_swamp', 'c_ruins'], color: '#0284c7', subColor: '#bae6fd', hp: 13500, atk: 490, range: 235, speed: 128, atkSpeed: 0.92, baseCapture: 0.13, pop: 4, radius: 38, desc: '대양의 해일을 지배하는 바다 괴룡.' },
+    { id: 'lr_arceus_dragon', spriteArch: 'griffin', rarity: 'LR', role: '육각형', element: '창세', trait: '불사재생', name: '창세신룡 아르세온', tier: 5, continents: ['c_celestial'], color: '#fef08a', subColor: '#f59e0b', hp: 24000, atk: 720, range: 270, speed: 185, atkSpeed: 0.76, baseCapture: 0.12, pop: 4, radius: 42, desc: '창세의 신룡.' },
+    { id: 'boss_orochi', spriteArch: 'manticore', rarity: 'UR', role: '딜러', element: '어둠', trait: '흡혈', name: '야마타노오로치', tier: 5, continents: [], color: '#7e22ce', subColor: '#f43f5e', hp: 29000, atk: 570, range: 260, speed: 124, atkSpeed: 0.9, baseCapture: 0.32, pop: 5, radius: 58, isHiddenBoss: true, desc: '여덟 머리를 지닌 황천의 대사신.' }
+];
+
+const ODYSSEY_EVENTS = [
+    { id: 'ody_siren', cat: '오디세이 해협', icon: '🧜‍♀️', title: '세이렌의 노랫소리', desc: '매혹적인 세이렌의 노래가 해협에 울려 퍼집니다!', choices: [
+        { label: '🕯️ 밀랍으로 귀를 막고 돌파 (-60💎)', sub: '피해 없이 안전하게 통과', fn: () => { addPlayerMana(-60); showToast('🕯️', '세이렌의 유혹을 무사히 넘겼습니다!'); } },
+        { label: '🪢 돛대에 몸을 묶고 음파 흡수', sub: '영웅 경험치 +350 EXP · 신노 +5%', fn: () => { gainHeroExp(getPlayerHero(), 350); adjustZeusWrath(5); showToast('🎵', '영웅 경험치 +350 EXP 획득!'); } }
+    ]},
+    { id: 'ody_apple', cat: '올림푸스 심판', icon: '🍎', title: '불화의 황금사과 심판', desc: '헤라, 아테나, 아프로디테가 황금사과를 두고 선택을 요구합니다!', choices: [
+        { label: '👑 헤라에게 바침 (영혼석 +750💎)', sub: '국고 대폭 증가 · 신노 +10%', fn: () => { addPlayerMana(750); adjustZeusWrath(10); showToast('👑', '헤라가 영혼석 +750💎을 하사했습니다!'); } },
+        { label: '⚔️ 아테나에게 바침 (공격력 +25)', sub: '군주 공격력 영구 +25 · 신노 +8%', fn: () => { const h = getPlayerHero(); if (h) h.atk += 25; adjustZeusWrath(8); showToast('🦉', '군주 공격력 영구 +25 상승!'); } }
+    ]}
+];
+
+const OLYMPUS_GODS = [
+    { id: 'god_ares', name: '⚔️ 전쟁의 신 아레스', recCP: 45000, bossTplId: 'ur_blaziken_king', hpScale: 10.0, atkScale: 2.0, rewardMana: 8000, desc: '나라(5왕국 이상) 달성 후 도전 가능한 올림푸스 선봉 주신.' },
+    { id: 'god_athena', name: '🛡️ 지혜의 여신 아테나', recCP: 85000, bossTplId: 'valkyrie', hpScale: 22.0, atkScale: 3.2, rewardMana: 14000, desc: '성광 창을 다루는 무패의 전략 여신.' },
+    { id: 'god_poseidon', name: '🔱 대양의 해신 포세이돈', recCP: 135000, bossTplId: 'leviathan', hpScale: 13.0, atkScale: 3.0, rewardMana: 22000, desc: '해일과 지진을 일으키는 삼지창의 해신.' },
+    { id: 'god_hades', name: '💀 명계의 왕 하데스', recCP: 195000, bossTplId: 'boss_orochi', hpScale: 10.0, atkScale: 2.8, rewardMana: 32000, desc: '명부의 군세를 지배하는 암흑신.' },
+    { id: 'god_zeus', name: '⚡ 올림푸스 최고신 제우스 (최종보스)', recCP: 280000, bossTplId: 'lr_arceus_dragon', hpScale: 16.0, atkScale: 3.5, rewardMana: 60000, desc: '제우스를 격파하고 50왕국을 통합하면 만물의 신살군주로 등극합니다!' }
+];
+
+const MYTHIC_RAIDS = [
+    { id: 'raid_1', name: '1. 초원 세계수의 수호자', continentId: 'c_meadow', recCP: 15000, bossId: 'r_bulba_spirit', scale: 12.0, rewardMana: 1800, desc: '초원 대륙 지맥의 거대 정령 군주. 동맹 연합 권장.' },
+    { id: 'raid_2', name: '2. 심해의 패왕 리바이어던', continentId: 'c_swamp', recCP: 45000, bossId: 'leviathan', scale: 5.5, rewardMana: 4800, desc: '해일을 일으키는 심해 거대 바다 괴룡.' },
+    { id: 'raid_3', name: '3. 황천의 팔기대사신 오로치', continentId: 'c_ruins', recCP: 120000, bossId: 'boss_orochi', scale: 5.0, rewardMana: 14000, desc: '여덟 머리를 지닌 황천의 재앙 보스.' },
+    { id: 'raid_4', name: '4. 창세신룡 아르세온 재림', continentId: 'c_celestial', recCP: 210000, bossId: 'lr_arceus_dragon', scale: 8.5, rewardMana: 26000, desc: '모든 동맹국이 집결해야 맞설 수 있는 천상 레이드!' }
+];
+
+const GARRISON_ROLES = [
+    { id: 'guard', name: '🛡️ 성문 수호대' },
+    { id: 'mine', name: '⛏️ 광산·농장 노역' },
+    { id: 'scout', name: '🧭 대륙 탐색 파견' },
+    { id: 'altar', name: '🏛️ 수호신 제단' },
+    { id: 'partner', name: '🎓 백성 파트너' }
+];
+
+const DUNGEON_DEFINITIONS = [];
+for (let i = 0; i < 60; i++) {
+    const cont = CONTINENTS[i % 6], recLvNum = 1 + i * 3;
+    DUNGEON_DEFINITIONS.push({
+        id: `dng_${i + 1}`, num: i + 1, name: `[${i + 1}층] 신화 제단`, continentId: cont.id,
+        recLv: `Lv.${recLvNum}+`, difficultyScale: 0.4 + i * 0.04,
+        x: Math.round(cont.x + 700 + ((i % 5) * 1400)), y: Math.round(cont.y + 700 + (Math.floor((i % 15) / 5) * 1600)),
+        color: '#f59e0b', bossTypeId: 'boss_orochi', rewardMana: 200 + i * 80
+    });
+}
+
+const BASE_TIERS = [
+    { level: 1, name: '단독주택 거처', radius: 38, maxHp: 1800, income: 12, towerAtk: 30, towerRange: 210, upgradeCost: 450 },
+    { level: 2, name: '목책 전초기지', radius: 44, maxHp: 3200, income: 22, towerAtk: 50, towerRange: 225, upgradeCost: 1000 },
+    { level: 3, name: '석조 영주 성채', radius: 50, maxHp: 5400, income: 36, towerAtk: 80, towerRange: 240, upgradeCost: 2100 },
+    { level: 4, name: '강철 왕국 요새', radius: 56, maxHp: 8800, income: 55, towerAtk: 120, towerRange: 255, upgradeCost: 4000 },
+    { level: 5, name: '대영주 황금궁전', radius: 62, maxHp: 13500, income: 85, towerAtk: 175, towerRange: 270, upgradeCost: 7500 },
+    { level: 6, name: '수호신 결계성채', radius: 68, maxHp: 20000, income: 125, towerAtk: 245, towerRange: 285, upgradeCost: 13500 },
+    { level: 7, name: '신화 제국 대성전', radius: 74, maxHp: 29000, income: 180, towerAtk: 330, towerRange: 300, upgradeCost: 23000 },
+    { level: 8, name: '천공 부유성채', radius: 80, maxHp: 42000, income: 260, towerAtk: 440, towerRange: 315, upgradeCost: 38000 },
+    { level: 9, name: '차원 군주 만신전', radius: 86, maxHp: 60000, income: 380, towerAtk: 580, towerRange: 330, upgradeCost: 65000 },
+    { level: 10, name: '태초 창세의 신국', radius: 92, maxHp: 88000, income: 540, towerAtk: 760, towerRange: 350, upgradeCost: null }
+];
+
+const FACTION_PRESETS = [{
+    id: 'player', title: '태초의 군주', name: '태초의 왕국', isPlayer: true, continentId: 'c_meadow',
+    color: '#3b82f6', capeColor: '#1d4ed8', lightColor: '#93c5fd', startX: 2100, startY: 2000, startTier: 1, heroLv: 1, pets: []
+}];
+(function build50Kingdoms() {
+    const names = ['실바', '하야테', '바르보사', '티타니아', '데메테르', '랑슬롯', '오즈', '리버풀', '프리즘', '발드르', '펜리르', '토르손', '스카디', '폴라리스', '크리오스', '헤임달', '베놈', '말가니스', '하데스후예', '말자하', '모르가나', '다곤', '드라큘', '파라켈수스', '마그마', '불칸', '이그니스', '프로메테우스', '이그드라', '헤파이스토스', '피닉스', '바알', '세이메이', '투탕카멘', '길가메시', '아틀란티스', '미노스', '여포', '김유신', '광개토', '청운', '백야', '롤랑', '홍염천녀', '북방진군', '아폴론', '오딘후예', '아르세우스', '★ 황제 아서'];
+    const palette = ['#10b981', '#0ea5e9', '#e11d48', '#a855f7', '#f97316', '#ec4899', '#eab308', '#06b6d4'];
+    const placed = [{ x: 2100, y: 2000, isPlayer: true }];
+    names.forEach((kName, idx) => {
+        const cont = CONTINENTS[Math.min(5, Math.floor(idx / 8))], tier = Math.min(9, 1 + Math.floor(idx / 6));
+        let bx = cont.x + 1200, by = cont.y + 1200;
+        for (let a = 0; a < 90; a++) {
+            const rx = Math.round(cont.x + 550 + Math.random() * (cont.w - 1100));
+            const ry = Math.round(cont.y + 550 + Math.random() * (cont.h - 1100));
+            if (placed.every(p => Math.hypot(p.x - rx, p.y - ry) >= (p.isPlayer ? 1150 : 880))) { bx = rx; by = ry; break; }
+        }
+        placed.push({ x: bx, y: by, isPlayer: false });
+        FACTION_PRESETS.push({
+            id: `npc_k_${idx + 1}`, title: tier >= 7 ? '대제국' : '왕국', name: kName, isPlayer: false, continentId: cont.id,
+            color: palette[idx % palette.length], capeColor: palette[idx % palette.length], lightColor: '#fef08a',
+            startX: bx, startY: by, startTier: tier, heroLv: 5 + idx * 3,
+            pets: [MONSTER_TYPES[(idx * 3) % 15].id, MONSTER_TYPES[(idx * 5 + 1) % 15].id],
+            royalChild: `왕녀 ${kName}`, spouseBuffDesc: '왕실 권능 (수입 +20% · 공격력 +15%)'
+        });
+    });
+})();
+
+const HERO_CLASSES = {
+    blade: { name: '패왕 검사', hp: 920, atk: 68, range: 95, speed: 200, color: '#3b82f6', weapon: 'sword' },
+    tamer: { name: '신수 조련사', hp: 800, atk: 58, range: 190, speed: 208, color: '#10b981', weapon: 'staff' },
+    mage:  { name: '천명 마도사', hp: 760, atk: 78, range: 220, speed: 196, color: '#a855f7', weapon: 'orb' }
+};
+const CITIZEN_ROLES = [
+    { id: 'farmer', name: '농부', color: '#84cc16', emoji: '🌾' },
+    { id: 'builder', name: '건축가', color: '#f97316', emoji: '🔨' },
+    { id: 'merchant', name: '상인', color: '#eab308', emoji: '💰' },
+    { id: 'smith', name: '대장장이', color: '#ef4444', emoji: '⚒️' }
+];
+const CITIZEN_NAMES = ['카일', '세라', '발렌', '유나', '루카스', '아리아', '다크', '레이나', '가렌', '엘리'];
+
+const SoundFX = {
+    enabled: true, ctx: null,
+    init() { if (!this.ctx) { const A = window.AudioContext || window.webkitAudioContext; if (A) this.ctx = new A(); } if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume(); },
+    playTone(f, t, d, v = 0.09, sf = null) {
+        if (!this.enabled) return; this.init(); if (!this.ctx) return;
+        const n = this.ctx.currentTime, o = this.ctx.createOscillator(), g = this.ctx.createGain();
+        o.type = t; o.frequency.setValueAtTime(f, n); if (sf) o.frequency.exponentialRampToValueAtTime(sf, n + d);
+        g.gain.setValueAtTime(v, n); g.gain.exponentialRampToValueAtTime(0.001, n + d);
+        o.connect(g); g.connect(this.ctx.destination); o.start(n); o.stop(n + d);
+    },
+    slash() { this.playTone(320, 'sawtooth', 0.11, 0.08, 110); },
+    heavySkill() { this.playTone(170, 'square', 0.25, 0.12, 52); },
+    dash() { this.playTone(420, 'sine', 0.14, 0.08, 720); },
+    captureThrow() { this.playTone(540, 'triangle', 0.2, 0.10, 880); },
+    captureSuccess() { this.playTone(523, 'sine', 0.13, 0.12); setTimeout(() => this.playTone(659, 'sine', 0.13, 0.12), 85); setTimeout(() => this.playTone(784, 'triangle', 0.25, 0.14), 170); },
+    conquer() { this.playTone(261, 'sawtooth', 0.18, 0.12); setTimeout(() => this.playTone(392, 'sawtooth', 0.35, 0.14), 180); },
+    bossRoar() { this.playTone(105, 'sawtooth', 0.45, 0.15, 42); }
+};
+
+const canvas = document.getElementById('gameCanvas'), ctx = canvas.getContext('2d');
+const miniCanvas = document.getElementById('minimapCanvas'), miniCtx = miniCanvas.getContext('2d');
+let selectedHeroClassKey = 'blade', diploFilterMode = 'here', currentIssueTab = 'issues', currentCodexTab = 'roster', isQuickMenuCollapsed = true;
+const SAVE_STORAGE_KEY = 'mythic_domain_clean_master_v17';
+
+let gameState = {
+    started: false, elapsedTime: 0, factions: [], dungeons: [], decorations: [], spies: [], spyCamFactionId: null,
+    garrisonMonsters: [], unlockedSpecies: ['golem'], raidAllyResponses: {}, activeMythicRaid: null,
+    onboarding: { step: 1, unlockedAll: false, huntedCount: 0, openedPack: false, assignedRole: false },
+    combatCombo: { count: 0, timer: 0 },
+    olympus: { summitTimer: 90, activeDecree: 'none', defeatedGods: [], zeusWrath: 10 },
+    royal: { spouseName: null, spouseFactionId: null, spouseBuffDesc: '', heirName: null, heirAge: 0, heirRole: 'palace', heirMarriedTo: null },
+    units: [], wildMonsters: [], projectiles: [], slashEffects: [], particles: [], floatingTexts: [],
+    squadStance: 'follow', allies: [], wars: [], diploOffer: null,
+    cooldowns: { primary: 0, whirlwind: 0, dash: 0, capture: 0, vassal: 0 },
+    nextEntityId: 1, autoAimTarget: null
+};
+
+let camera = { x: 2100, y: 2000, zoom: 0.92, shake: 0 };
+let input = { keys: {}, joyX: 0, joyY: 0, joyTouchId: null };
+
+function resizeCanvas() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
+window.addEventListener('resize', resizeCanvas); resizeCanvas();
+function adjustZoom(delta) { camera.zoom = clamp(camera.zoom + delta, 0.45, 1.45); }
+
+// ============================================================================
+// 3. UI & MODAL HANDLERS
+// ============================================================================
+function selectHeroClass(clsKey) {
+    selectedHeroClassKey = clsKey;
+    ['blade', 'tamer', 'mage'].forEach(k => {
+        const el = document.getElementById(`cls-${k}`);
+        if (el) el.className = k === clsKey ? 'p-2 rounded-xl bg-blue-950/70 border-2 border-blue-400 text-left' : 'p-2 rounded-xl bg-slate-900/80 border border-slate-700 text-left';
+    });
+}
+function toggleModal(id) { const el = document.getElementById(id); if (el) { el.classList.toggle('hidden'); if (!el.classList.contains('hidden')) updateHUD(); } }
+function toggleIssuesModal(tab) { const el = document.getElementById('issuesCitizensModal'); if (el) { el.classList.remove('hidden'); switchIssueTab(tab); } }
+function toggleQuickMenuBar(force = null) {
+    const bar = document.getElementById('quickMenuBar'), btn = document.getElementById('btnToggleMenuBar');
+    if (!bar || !btn) return;
+    isQuickMenuCollapsed = force !== null ? force : !isQuickMenuCollapsed;
+    bar.classList.toggle('hidden', isQuickMenuCollapsed);
+    btn.innerHTML = isQuickMenuCollapsed ? '<span>▲ 메뉴 열기 (8종)</span>' : '<span>▼ 메뉴 접기 (H)</span>';
+}
+function toggleMinimapBody() { const b = document.getElementById('minimapBody'), btn = document.getElementById('btnToggleMinimap'); if (b && btn) btn.textContent = b.classList.toggle('hidden') ? '▼' : '▲'; }
+function toggleDrawer(id) { ['royalDrawer', 'diplomacyDrawer', 'continentDrawer', 'dungeonDrawer', 'defenseDrawer'].forEach(d => { const el = document.getElementById(d); if (el) { if (d === id) el.classList.toggle('hidden'); else el.classList.add('hidden'); } }); updateHUD(); }
+function switchCodexTab(tab) {
+    currentCodexTab = tab;
+    ['roster', 'codex'].forEach(t => {
+        document.getElementById(`codexTabBtn-${t}`).className = t === tab ? 'py-2 rounded-xl bg-emerald-600 text-slate-950 font-black' : 'py-2 rounded-xl bg-slate-800 text-slate-300 font-bold';
+        document.getElementById(`codexPane-${t}`).classList.toggle('hidden', t !== tab);
+    });
+    updateHUD();
+}
+function switchIssueTab(tab) {
+    currentIssueTab = tab;
+    ['issues', 'citizens', 'realm'].forEach(t => {
+        document.getElementById(`tabBtn-${t}`).className = t === tab ? 'py-2 rounded-xl bg-amber-600 text-slate-950 font-black' : 'py-2 rounded-xl bg-slate-800 text-slate-300 font-bold';
+        document.getElementById(`tabPane-${t}`).classList.toggle('hidden', t !== tab);
+    });
+    updateHUD();
+}
+function setDiploFilter(mode) { diploFilterMode = mode; updateHUD(); }
+function handleTouchBtn(e, fn) { e.preventDefault(); e.stopPropagation(); fn(); }
+function getContinentAt(x, y) { return CONTINENTS.find(c => x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h) || null; }
+
+function isMenuUnlocked(k) {
+    if (gameState.onboarding.unlockedAll) return true;
+    const s = gameState.onboarding.step;
+    if (k === 'cardpack' || k === 'codex') return s >= 2;
+    if (k === 'diplomacy' || k === 'royal') return s >= 3;
+    if (k === 'odyssey' || k === 'raid' || k === 'olympus') return s >= 4;
+    return true;
+}
+function tryOpenMenu(k, fn) {
+    if (!isMenuUnlocked(k)) { showToast('🔒', `STEP ${gameState.onboarding.step} 달성 또는 상단 [🔓 전체해금]을 누르세요!`); return; }
+    fn();
+}
+function unlockAllMenusImmediately() { gameState.onboarding.unlockedAll = true; SoundFX.captureSuccess(); showToast('🔓', '모든 고급 메뉴가 즉시 해금되었습니다!'); updateHUD(); }
+function checkOnboardingProgress() {
+    const ob = gameState.onboarding, p = getFaction('player');
+    if (!p || ob.step >= 5) return;
+    if (ob.step === 1 && ob.huntedCount >= 1) { ob.step = 2; p.mana += 150; SoundFX.captureSuccess(); showToast('🎉', '[STEP 1 달성!] 카드팩 & 도감 해금 (+150💎)'); }
+    else if (ob.step === 2 && ob.openedPack && ob.assignedRole) { ob.step = 3; p.mana += 250; SoundFX.captureSuccess(); showToast('🎉', '[STEP 2 달성!] 첩보·50국 외교 & 왕실 혼인 해금 (+250💎)'); }
+    else if (ob.step === 3 && (getPlayerVassals().length >= 1 || gameState.allies.length >= 1)) { ob.step = 4; p.mana += 400; SoundFX.captureSuccess(); showToast('🎉', '[STEP 3 달성!] 신탁 · 연합 레이드 · 올림푸스 해금 (+400💎)'); }
+    else if (ob.step === 4 && (1 + getPlayerVassals().length) >= 5) { ob.step = 5; p.mana += 800; SoundFX.conquer(); showToast('👑', '[STEP 4 달성!] 위대한 [나라]로 승격 완료! (+800💎)'); }
+}
+
+// ============================================================================
+// 4. ODYSSEY, OLYMPUS, DIPLOMACY, CARD PACKS & GARRISON
+// ============================================================================
+function triggerOdysseyEvent(manual = false) {
+    const modal = document.getElementById('odysseyEventModal');
+    if (!modal || (!manual && !modal.classList.contains('hidden'))) return;
+    const ev = ODYSSEY_EVENTS[Math.floor(Math.random() * ODYSSEY_EVENTS.length)];
+    document.getElementById('odyEventIcon').textContent = ev.icon;
+    document.getElementById('odyEventCategory').textContent = ev.cat;
+    document.getElementById('odyEventTitle').textContent = ev.title;
+    document.getElementById('odyEventDesc').textContent = ev.desc;
+    document.getElementById('odyZeusWrathBadge').textContent = `⚡ 신노 ${gameState.olympus.zeusWrath}%`;
+    const box = document.getElementById('odyEventChoices');
+    box.innerHTML = '';
+    ev.choices.forEach(ch => {
+        const b = document.createElement('button');
+        b.className = 'w-full p-3 rounded-2xl bg-slate-900 border border-purple-400/50 text-left';
+        b.innerHTML = `<div class="font-black text-xs text-amber-200">${ch.label}</div><div class="text-[10px] text-slate-300 mt-0.5">${ch.sub}</div>`;
+        b.onclick = () => { modal.classList.add('hidden'); ch.fn(); updateHUD(); };
+        box.appendChild(b);
+    });
+    modal.classList.remove('hidden');
+}
+
+function addPlayerMana(a) { const p = getFaction('player'); if (p) p.mana = Math.max(0, p.mana + a); }
+function adjustZeusWrath(d) { gameState.olympus.zeusWrath = clamp((gameState.olympus.zeusWrath || 10) + d, 0, 100); }
+function boostAllLoyalty(d) { const p = getFaction('player'); if (p && p.civ) p.civ.citizens.forEach(c => { c.loyalty = clamp(c.loyalty + d, 10, 100); }); }
+
+function getRealmProgression() {
+    const count = 1 + getPlayerVassals().length, total = gameState.factions.length;
+    const zeusSlain = gameState.olympus.defeatedGods.includes('god_zeus');
+    if (zeusSlain && count >= total) return { stageName: '🌌 만물의 신살군주', count, total, incomeMult: 1.8, atkMult: 1.5, canChallengeOlympus: true };
+    if (count >= 30) return { stageName: '🔥 대륙 패권국', count, total, incomeMult: 1.5, atkMult: 1.35, canChallengeOlympus: true };
+    if (count >= 15) return { stageName: '🦅 대제국', count, total, incomeMult: 1.35, atkMult: 1.20, canChallengeOlympus: true };
+    if (count >= 5) return { stageName: '🏛️ 나라 (연방국가)', count, total, incomeMult: 1.30, atkMult: 1.10, canChallengeOlympus: true };
+    return { stageName: '👑 왕국', count, total, incomeMult: 1.0, atkMult: 1.0, canChallengeOlympus: false };
+}
+
+function voteOlympusDecree(id) {
+    const p = getFaction('player'); if (!p) return;
+    gameState.olympus.activeDecree = id; SoundFX.conquer();
+    if (id === 'peace') { boostAllLoyalty(25); showToast('🕊️', '대륙 평화령 선포! 충성도 & 수입 +25%'); }
+    else if (id === 'wealth') { p.mana += 600; showToast('💎', '신의 황금 하사! 영혼석 +600💎 획득!'); }
+    else { showToast('🔥', '아레스의 성전 선포! 공격력 +20% & 경험치 1.5배!'); }
+    updateHUD();
+}
+
+function challengeOlympusGod(godId) {
+    const prog = getRealmProgression();
+    if (!prog.canChallengeOlympus) { showToast('👑', '최소 [나라 (5개 왕국 통치)] 위상에 도달해야 합니다!'); return; }
+    const god = OLYMPUS_GODS.find(g => g.id === godId), hero = getPlayerHero();
+    if (!god || !hero || gameState.activeMythicRaid) return;
+    const cont = CONTINENTS[5], arenaX = cont.dockX, arenaY = cont.dockY - 260;
+    exitSpyCamera(true);
+    const prevX = hero.x, prevY = hero.y;
+    hero.x = arenaX; hero.y = arenaY + 185; camera.x = arenaX; camera.y = arenaY; camera.shake = 16; SoundFX.bossRoar();
+    gameState.units.forEach((u, i) => { if (u.factionId === 'player' && !u.isHero && u.deployed !== false) { u.x = arenaX + (i - 1.5) * 55; u.y = arenaY + 140; } });
+
+    const tpl = MONSTER_TYPES.find(m => m.id === god.bossTplId) || MONSTER_TYPES[17];
+    const boss = {
+        id: gameState.nextEntityId++, isWild: true, isHiddenBoss: true, isMythicRaidBoss: true, olympusGodId: god.id,
+        continentId: cont.id, typeId: tpl.id, spriteArch: tpl.spriteArch, name: `⚡[올림푸스 주신] ${god.name}`,
+        rarity: 'LR', role: '육각형', element: '창세', tier: 5, trait: tpl.trait, color: '#fde047', subColor: '#f59e0b',
+        x: arenaX, y: arenaY - 80, homeX: arenaX, homeY: arenaY, facingAngle: Math.PI / 2, walkPhase: 0,
+        hp: Math.round(tpl.hp * god.hpScale), maxHp: Math.round(tpl.hp * god.hpScale), atk: Math.round(tpl.atk * god.atkScale),
+        range: tpl.range, speed: tpl.speed * 0.9, atkSpeed: tpl.atkSpeed, atkCooldown: 0, radius: 68, baseCapture: 0.25, pop: 6, wanderTimer: 2, targetEntity: hero
+    };
+    gameState.wildMonsters.push(boss);
+    const allyIds = Object.keys(gameState.raidAllyResponses).filter(fid => gameState.raidAllyResponses[fid].status === 'accepted');
+    allyIds.forEach((fid, aIdx) => {
+        const off = (aIdx - (allyIds.length - 1) / 2) * 140;
+        gameState.units.filter(u => u.factionId === fid).forEach((au, pIdx) => { au.x = arenaX + off + pIdx * 25; au.y = arenaY + 150; au.targetEntity = boss; });
+    });
+    gameState.activeMythicRaid = { raidObj: { name: god.name, rewardMana: god.rewardMana }, olympusGodId: god.id, bossId: boss.id, allyFactionIds: allyIds, returnX: prevX, returnY: prevY };
+    document.getElementById('olympusModal').classList.add('hidden');
+    showToast('⚡', `신살전 개시! [${god.name}]에게 도전합니다!`);
+}
+
+function calculateFactionCP(f) {
+    if (!f) return 1000;
+    if (f.isPlayer) {
+        const h = getPlayerHero(), sq = gameState.units.filter(u => u.factionId === 'player' && !u.isHero);
+        return Math.round((h ? h.level * 380 + h.atk * 14 + h.maxHp * 0.6 : 1000) + sq.reduce((s, u) => s + u.atk * 18 + u.maxHp * 0.8, 0) + f.base.tier * 1200);
+    }
+    return Math.round(f.base.tier * 4500 + (f.civ ? f.civ.soldiers.length * 700 : 0));
+}
+function getNationGrade(cp) {
+    if (cp >= 180000) return { grade: 'SSS급' };
+    if (cp >= 110000) return { grade: 'SS급' };
+    if (cp >= 65000) return { grade: 'S급' };
+    if (cp >= 32000) return { grade: 'A급' };
+    if (cp >= 12000) return { grade: 'B급' };
+    return { grade: 'C급' };
+}
+function isHostileToPlayer(f) { if (!f || f.isPlayer) return false; const r = getRootMaster(f); if (r.id === 'player' || gameState.allies.includes(f.id)) return false; return gameState.wars.includes(f.id) || gameState.wars.includes(r.id); }
+
+function declareWarWithFaction(fid) {
+    const t = getFaction(fid); if (!t || t.isPlayer) return;
+    gameState.allies = gameState.allies.filter(id => id !== fid);
+    if (!gameState.wars.includes(fid)) gameState.wars.push(fid);
+    SoundFX.bossRoar(); showToast('⚔️', `[${t.name}] 왕국에 선전포고! 이제 교전이 시작됩니다!`); updateHUD();
+}
+function formAllianceWithFaction(fid) {
+    const p = getFaction('player'), t = getFaction(fid); if (!p || !t) return;
+    const cost = 200 + t.base.tier * 60;
+    if (p.mana < cost) { showToast('💎', `동맹 예물(${cost}💎)이 부족합니다!`); return; }
+    p.mana -= cost; gameState.wars = gameState.wars.filter(id => id !== fid);
+    if (!gameState.allies.includes(fid)) gameState.allies.push(fid);
+    SoundFX.captureSuccess(); checkOnboardingProgress(); showToast('🤝', `[${t.name}] 왕국과 군사 동맹 체결!`); updateHUD();
+}
+function breakAllianceWithFaction(fid, warNow) {
+    const t = getFaction(fid); if (!t) return;
+    gameState.allies = gameState.allies.filter(id => id !== fid);
+    delete gameState.raidAllyResponses[fid];
+    if (warNow) { if (!gameState.wars.includes(fid)) gameState.wars.push(fid); SoundFX.bossRoar(); showToast('⚔️', `[배신 공성!] '${t.name}' 왕국에 즉시 침공 개시!`); }
+    else { SoundFX.dash(); showToast('💔', `[${t.name}] 왕국과 동맹을 해제했습니다.`); }
+    updateHUD();
+}
+
+function askAlliesForRaidSupport() {
+    const allies = gameState.factions.filter(f => !f.isPlayer && (gameState.allies.includes(f.id) || getRootMaster(f).id === 'player'));
+    if (allies.length === 0) { showToast('🤝', '먼저 [🕵️ 첩보·50국]에서 동맹을 맺으세요!'); return; }
+    gameState.raidAllyResponses = {};
+    allies.forEach(a => { gameState.raidAllyResponses[a.id] = { status: 'accepted', cost: 0 }; });
+    SoundFX.captureSuccess(); showToast('📨', `동맹국 ${allies.length}개국이 연합 레이드 참전을 수락했습니다!`); updateHUD();
+}
+
+function startAlliedMythicRaid(raidId) {
+    const r = MYTHIC_RAIDS.find(x => x.id === raidId), hero = getPlayerHero();
+    if (!r || !hero || gameState.activeMythicRaid) return;
+    const cont = CONTINENTS.find(c => c.id === r.continentId) || CONTINENTS[0], arenaX = cont.dockX, arenaY = cont.dockY - 260;
+    exitSpyCamera(true);
+    const prevX = hero.x, prevY = hero.y;
+    hero.x = arenaX; hero.y = arenaY + 180; camera.x = arenaX; camera.y = arenaY; camera.shake = 14; SoundFX.bossRoar();
+    gameState.units.forEach((u, i) => { if (u.factionId === 'player' && !u.isHero && u.deployed !== false) { u.x = arenaX + (i - 1.5) * 55; u.y = arenaY + 135; } });
+    const tpl = MONSTER_TYPES.find(m => m.id === r.bossId) || MONSTER_TYPES[16];
+    const boss = {
+        id: gameState.nextEntityId++, isWild: true, isHiddenBoss: true, isMythicRaidBoss: true, raidId: r.id,
+        continentId: cont.id, typeId: tpl.id, spriteArch: tpl.spriteArch, name: `🔥[연합레이드] ${tpl.name}`,
+        rarity: 'LR', role: tpl.role, element: tpl.element, tier: 5, trait: tpl.trait, color: tpl.color, subColor: tpl.subColor,
+        x: arenaX, y: arenaY - 75, homeX: arenaX, homeY: arenaY, facingAngle: Math.PI / 2, walkPhase: 0,
+        hp: Math.round(tpl.hp * r.scale), maxHp: Math.round(tpl.hp * r.scale), atk: Math.round(tpl.atk * 2.2),
+        range: tpl.range, speed: tpl.speed * 0.85, atkSpeed: tpl.atkSpeed, atkCooldown: 0, radius: 62, baseCapture: 0.35, pop: 5, wanderTimer: 2, targetEntity: hero
+    };
+    gameState.wildMonsters.push(boss);
+    const allyIds = Object.keys(gameState.raidAllyResponses).filter(fid => gameState.raidAllyResponses[fid].status === 'accepted');
+    allyIds.forEach((fid, aIdx) => {
+        const off = (aIdx - (allyIds.length - 1) / 2) * 140;
+        gameState.units.filter(u => u.factionId === fid).forEach((au, pIdx) => { au.x = arenaX + off + pIdx * 25; au.y = arenaY + 150; au.targetEntity = boss; });
+    });
+    gameState.activeMythicRaid = { raidObj: r, bossId: boss.id, allyFactionIds: allyIds, returnX: prevX, returnY: prevY };
+    document.getElementById('mythicRaidModal').classList.add('hidden');
+    showToast('🔥', `[${r.name}] 연합 토벌 개시!`);
+}
+
+function getGarrisonBonuses() {
+    const b = { guardCnt: 0, mineManaPerSec: 0, scoutPower: 0, altarAtkMult: 1.0, partnerCnt: 0 };
+    gameState.garrisonMonsters.forEach(g => {
+        const tpl = MONSTER_TYPES.find(m => m.id === g.typeId), tier = tpl ? tpl.tier : 2;
+        if (g.role === 'guard') b.guardCnt++;
+        else if (g.role === 'mine') b.mineManaPerSec += tier * 4;
+        else if (g.role === 'scout') b.scoutPower += tier * 2;
+        else if (g.role === 'altar') b.altarAtkMult += tier * 0.03;
+        else if (g.role === 'partner') b.partnerCnt++;
+    });
+    return b;
+}
+function sendUnitToVirtualGarrison(uid) {
+    const idx = gameState.units.findIndex(u => u.id === uid && u.factionId === 'player' && !u.isHero);
+    if (idx === -1) return;
+    const u = gameState.units.splice(idx, 1)[0];
+    gameState.garrisonMonsters.push({ id: u.id, typeId: u.typeId, name: u.name, evoStage: u.evoStage || 1, role: 'guard' });
+    gameState.onboarding.assignedRole = true; checkOnboardingProgress();
+    showToast('🏰', `[${u.name}] 성안 보관소 배치 완료!`); updateHUD();
+}
+function deployFromVirtualGarrison(gid) {
+    const sq = gameState.units.filter(u => u.factionId === 'player' && !u.isHero && !u.isHeirGuard && u.deployed !== false);
+    if (sq.length >= 4) { showToast('⚠️', '출격 4인 파티가 가득 찼습니다!'); return; }
+    const idx = gameState.garrisonMonsters.findIndex(g => g.id === gid);
+    if (idx === -1) return;
+    const g = gameState.garrisonMonsters.splice(idx, 1)[0], p = getFaction('player'), h = getPlayerHero();
+    const unit = g.typeId === 'golem' ? spawnGuardianGolem(p) : createTamedUnitFromTemplate(p, MONSTER_TYPES.find(m => m.id === g.typeId) || MONSTER_TYPES[0], (h ? h.x : p.base.x) + 50, (h ? h.y : p.base.y) + 50);
+    if (g.typeId !== 'golem') { unit.deployed = true; gameState.units.push(unit); }
+    SoundFX.dash(); showToast('⚔️', `[${unit.name}] 출격 파티 합류!`); updateHUD();
+}
+function changeGarrisonRole(gid, role) {
+    const g = gameState.garrisonMonsters.find(x => x.id === gid);
+    if (g) { g.role = role; gameState.onboarding.assignedRole = true; checkOnboardingProgress(); updateHUD(); }
+}
+function bulkSalvageLowTierGarrison() {
+    const p = getFaction('player'); if (!p) return;
+    let cnt = 0, gain = 0;
+    for (let i = gameState.garrisonMonsters.length - 1; i >= 0; i--) {
+        const tpl = MONSTER_TYPES.find(m => m.id === gameState.garrisonMonsters[i].typeId);
+        if (!tpl || tpl.rarity === 'N' || tpl.rarity === 'R') { gameState.garrisonMonsters.splice(i, 1); cnt++; gain += 65; }
+    }
+    if (cnt > 0) { p.mana += gain; SoundFX.captureSuccess(); showToast('💎', `${cnt}마리 환원 완료 (+${gain}💎)`); updateHUD(); }
+}
+
+function openMonsterCardPack(packType, count) {
+    const p = getFaction('player'); if (!p) return;
+    const cost = packType === 'basic' ? 120 : (count === 5 ? 1800 : 400);
+    if (p.mana < cost) { showToast('💎', `영혼석(${cost}💎)이 부족합니다!`); return; }
+    p.mana -= cost; SoundFX.captureSuccess(); gameState.onboarding.openedPack = true;
+    const cards = [];
+    for (let i = 0; i < count; i++) {
+        const r = Math.random();
+        let rar = packType === 'basic' ? (r > 0.85 ? 'SR' : (r > 0.45 ? 'R' : 'N')) : (r > 0.94 ? 'LR' : (r > 0.72 ? 'UR' : 'SR'));
+        const pool = MONSTER_TYPES.filter(m => !m.isHiddenBoss && m.rarity === rar);
+        const picked = (pool.length ? pool : MONSTER_TYPES)[Math.floor(Math.random() * (pool.length || MONSTER_TYPES.length))];
+        if (!gameState.unlockedSpecies.includes(picked.id)) gameState.unlockedSpecies.push(picked.id);
+        cards.push(picked);
+        const curDep = gameState.units.filter(u => u.factionId === 'player' && !u.isHero && !u.isHeirGuard && u.deployed !== false).length;
+        if (curDep < 4) { const u = createTamedUnitFromTemplate(p, picked, p.base.x + 50, p.base.y + 70); u.deployed = true; gameState.units.push(u); }
+        else { gameState.onboarding.assignedRole = true; gameState.garrisonMonsters.push({ id: gameState.nextEntityId++, typeId: picked.id, name: picked.name, evoStage: 1, role: 'mine' }); }
+    }
+    checkOnboardingProgress();
+    document.getElementById('cardPackResultArea').innerHTML = cards.map(tpl => {
+        const sprUrl = getCelMonsterSprite(tpl, 'right', 0).toDataURL();
+        return `<div class="w-32 p-2 rounded-2xl border-2 border-amber-400 bg-slate-900 text-center"><div class="text-[10px] font-black text-amber-300">[${tpl.rarity}] ${tpl.element}</div><img src="${sprUrl}" class="w-14 h-14 mx-auto object-contain"><div class="font-black text-xs text-white truncate">${tpl.name}</div><div class="text-[9px] text-slate-300">ATK ${tpl.atk} · HP ${tpl.hp}</div></div>`;
+    }).join('');
+    updateHUD();
+}
+
+function dispatchSpyToFaction(fid) {
+    const p = getFaction('player'), t = getFaction(fid);
+    if (!p || !t || p.mana < 150) { showToast('💎', '첩자 비용(150💎) 부족!'); return; }
+    p.mana -= 150; gameState.spies.push({ factionId: fid, timer: 180, x: t.base.x + 60, y: t.base.y + 40 });
+    SoundFX.dash(); showToast('🕵️', `[${t.name}] 성채에 첩자 잠입! [👁️ 시점 보기] 가능!`); updateHUD();
+}
+function enterSpyCamera(fid) {
+    const t = getFaction(fid); if (!t) return;
+    gameState.spyCamFactionId = fid; camera.x = t.base.x; camera.y = t.base.y;
+    document.getElementById('spyCrtOverlay').classList.remove('hidden');
+    document.getElementById('spyCamBanner').classList.remove('hidden');
+    document.getElementById('spyCamLabel').textContent = `👁️ [${t.name}] 성채 실시간 CCTV 관전 중`;
+    document.getElementById('diplomacyDrawer').classList.add('hidden');
+}
+function exitSpyCamera(silent = false) {
+    if (!gameState.spyCamFactionId) return;
+    gameState.spyCamFactionId = null;
+    const h = getPlayerHero(); if (h) { camera.x = h.x; camera.y = h.y; }
+    document.getElementById('spyCrtOverlay').classList.add('hidden');
+    document.getElementById('spyCamBanner').classList.add('hidden');
+    if (!silent) showToast('🔙', '내 군주 시점으로 복귀했습니다.');
+}
+function executeSpySabotage(fid, op) {
+    const p = getFaction('player'), t = getFaction(fid);
+    if (!p || !t || p.mana < 180) { showToast('💎', '공작 자금(180💎) 부족!'); return; }
+    p.mana -= 180; SoundFX.captureSuccess();
+    if (op === 'steal') { p.mana += 450; showToast('💰', '국고 절도 성공! +450💎 획득!'); }
+    else if (op === 'gate') { t.base.wallHp = 0; t.base.hp = Math.round(t.base.hp * 0.7); showToast('🐎', '목마 공작으로 성벽 파괴!'); }
+    else { if (t.civ) t.civ.citizens.forEach(c => { c.loyalty = 20; }); showToast('🔥', '적국 민심 선동 성공!'); }
+    updateHUD();
+}
+function proposeRoyalMarriage(fid) {
+    const p = getFaction('player'), t = getFaction(fid);
+    if (!p || !t || p.mana < 350) { showToast('💎', '왕실 예물(350💎) 부족!'); return; }
+    p.mana -= 350; p.mana += 300;
+    gameState.royal.spouseName = t.royalChild || `${t.name} 왕녀`;
+    gameState.royal.spouseBuffDesc = t.spouseBuffDesc || '왕실 권능 (수입 +20% · 공격 +15%)';
+    gameState.royal.heirName = '왕자 아르테스';
+    if (!gameState.allies.includes(fid)) gameState.allies.push(fid);
+    SoundFX.conquer(); checkOnboardingProgress(); showToast('💍', `[${t.name}] 왕실과 성혼! 영구 동맹 & 권능 획득!`); updateHUD();
+}
+
+// ============================================================================
+// 5. WORLD INITIALIZATION, SIMULATION & 2.5D RENDERING
+// ============================================================================
+function generateTerrainDecorations() {
+    gameState.decorations = [];
+    CONTINENTS.forEach(c => {
+        for (let i = 0; i < 180; i++) {
+            const r = Math.random();
+            const propType = r < 0.18 ? 'pine' : (r < 0.30 ? 'ruins' : (r < 0.42 ? 'camp' : (r < 0.54 ? 'fence' : 'tree')));
+            gameState.decorations.push({ x: c.x + 140 + Math.random() * (c.w - 280), y: c.y + 140 + Math.random() * (c.h - 280), propType });
+        }
+    });
+}
+
+function createInitialCivData(f) {
+    const buildings = [], citizens = [], soldiers = [];
+    for (let i = 0; i < Math.min(8, 2 + f.base.tier); i++) {
+        const ang = i * 1.15, dist = 95 + Math.floor(i / 4) * 55;
+        buildings.push({ type: i % 2 === 0 ? 'house' : 'barracks', offsetX: Math.cos(ang) * dist, offsetY: Math.sin(ang) * dist });
+    }
+    for (let i = 0; i < Math.min(10, 3 + f.base.tier); i++) {
+        const role = CITIZEN_ROLES[i % CITIZEN_ROLES.length], a = Math.random() * 6.28, d = 40 + Math.random() * 80;
+        citizens.push({ id: gameState.nextEntityId++, name: CITIZEN_NAMES[i % CITIZEN_NAMES.length], role: role.id, color: role.color, x: f.base.x + Math.cos(a) * d, y: f.base.y + Math.sin(a) * d, tx: f.base.x + 40, ty: f.base.y + 40, speed: 42, walkPhase: Math.random() * 6, loyalty: 80, bubble: role.emoji });
+    }
+    for (let i = 0; i < 2 + f.base.tier; i++) {
+        const a = i * 1.2;
+        soldiers.push({ id: gameState.nextEntityId++, color: '#cbd5e1', x: f.base.x + Math.cos(a) * 65, y: f.base.y + Math.sin(a) * 65, hp: 300 + f.base.tier * 100, maxHp: 300 + f.base.tier * 100, atk: 25 + f.base.tier * 12, range: 50, speed: 65, atkCd: 0, walkPhase: i, patrolAngle: a });
+    }
+    return { prosperity: f.base.tier * 120, soldiers, territoryRadius: 175 + f.base.tier * 28, buildings, citizens };
+}
+
+function initWorld(playerName, savedData = null) {
+    gameState.factions = []; gameState.dungeons = []; gameState.units = []; gameState.wildMonsters = [];
+    gameState.projectiles = []; gameState.slashEffects = []; gameState.particles = []; gameState.floatingTexts = [];
+    gameState.garrisonMonsters = []; gameState.spies = []; gameState.spyCamFactionId = null;
+    if (savedData && savedData.onboarding) gameState.onboarding = savedData.onboarding;
+    if (savedData && savedData.allies) gameState.allies = savedData.allies;
+    if (savedData && savedData.wars) gameState.wars = savedData.wars;
+
+    generateTerrainDecorations();
+    const pClass = HERO_CLASSES[selectedHeroClassKey];
+
+    FACTION_PRESETS.forEach(preset => {
+        const sf = savedData ? savedData.factions.find(x => x.id === preset.id) : null;
+        const tier = sf ? sf.baseTier : preset.startTier;
+        const bt = BASE_TIERS[tier - 1];
+        const f = {
+            id: preset.id, title: preset.title, name: preset.isPlayer ? (sf ? sf.name : (playerName || '태초의 왕국')) : preset.name,
+            isPlayer: preset.isPlayer, continentId: preset.continentId, royalChild: preset.royalChild, spouseBuffDesc: preset.spouseBuffDesc,
+            color: preset.color, capeColor: preset.capeColor, lightColor: preset.lightColor, masterId: sf ? sf.masterId : null,
+            base: { x: preset.startX, y: preset.startY, tier, hp: bt.maxHp, maxHp: bt.maxHp, radius: bt.radius, attackTimer: 0, wallLevel: tier >= 5 ? 2 : 0, wallHp: tier >= 5 ? 4500 : 0, wallMaxHp: 4500, wallRadius: 140, turrets: [] },
+            mana: sf ? sf.mana : (preset.isPlayer ? 350 : tier * 300), civ: null
+        };
+        f.civ = createInitialCivData(f);
+        gameState.factions.push(f);
+        const hLv = (preset.isPlayer && savedData && savedData.hero) ? savedData.hero.level : preset.heroLv;
+        spawnHeroUnit(f, preset.isPlayer ? pClass : null, hLv);
+        if (!preset.isPlayer && preset.pets) {
+            preset.pets.forEach((pid, idx) => {
+                const tpl = MONSTER_TYPES.find(m => m.id === pid);
+                if (tpl) gameState.units.push(createTamedUnitFromTemplate(f, tpl, preset.startX + (idx - 0.5) * 80, preset.startY + 80));
+            });
+        }
+    });
+
+    const pFaction = getFaction('player');
+    spawnGuardianGolem(pFaction);
+
+    DUNGEON_DEFINITIONS.forEach(d => gameState.dungeons.push({ ...d, active: false, arenaRadius: 300, bossId: null, respawnTimer: 0 }));
+    CONTINENTS.forEach(cont => { for (let i = 0; i < 30; i++) spawnWildMonsterInContinent(cont); });
+
+    [
+        { tpl: MONSTER_TYPES[0], dx: 220, dy: 140, hp: 220 },
+        { tpl: MONSTER_TYPES[12], dx: -230, dy: 150, hp: 300 }
+    ].forEach(({ tpl, dx, dy, hp }) => {
+        gameState.wildMonsters.push({
+            id: gameState.nextEntityId++, isWild: true, continentId: 'c_meadow', typeId: tpl.id, spriteArch: tpl.spriteArch, name: `초원 ${tpl.name}`,
+            rarity: tpl.rarity, role: tpl.role, element: tpl.element, tier: 1, trait: tpl.trait, color: tpl.color, subColor: tpl.subColor,
+            x: pFaction.base.x + dx, y: pFaction.base.y + dy, homeX: pFaction.base.x + dx, homeY: pFaction.base.y + dy,
+            facingAngle: Math.PI, walkPhase: 0, hp, maxHp: hp, atk: 12, range: 42, speed: 95, atkSpeed: 1.1, atkCooldown: 0, radius: 14, baseCapture: 0.92, pop: 1, wanderTimer: 2, targetEntity: null
+        });
+    });
+
+    const h = getPlayerHero();
+    if (h) { camera.x = h.x; camera.y = h.y; }
+    updateHUD();
+}
+
+function spawnGuardianGolem(f) {
+    const g = {
+        id: gameState.nextEntityId++, factionId: f.id, isHero: false, isTank: true, deployed: true,
+        rarity: 'SR', role: '탱커', element: '강철', trait: '가시갑주', typeId: 'golem', spriteArch: 'titan',
+        name: '고대 바위 골렘', tier: 3, color: '#64748b', subColor: '#38bdf8', factionColor: f.color,
+        x: f.base.x + 52, y: f.base.y + 68, facingAngle: Math.PI / 2, walkPhase: 0, hp: 2200, maxHp: 2200, atk: 58, range: 58, speed: 162, atkSpeed: 1.0, atkCooldown: 0, pop: 2, radius: 19, targetEntity: null
+    };
+    gameState.units.push(g);
+    return g;
+}
+function spawnHeroUnit(f, cls, lv = 1) {
+    const isP = f.isPlayer, b = lv - 1;
+    const h = {
+        id: gameState.nextEntityId++, factionId: f.id, isHero: true, typeId: 'hero', name: f.name, level: lv, exp: 0, maxExp: Math.round(140 * Math.pow(1.2, Math.min(35, b))),
+        color: f.color, capeColor: f.capeColor, weaponType: isP ? cls.weapon : 'sword',
+        x: f.base.x, y: f.base.y + 52, facingAngle: Math.PI / 2, walkPhase: 0, dashTimer: 0, dashVx: 0, dashVy: 0,
+        hp: (isP ? cls.hp : 700) + b * 180, maxHp: (isP ? cls.hp : 700) + b * 180, atk: (isP ? cls.atk : 52) + b * 18,
+        range: isP ? cls.range : 74, speed: isP ? cls.speed : 155, atkSpeed: 0.85, atkCooldown: 0, radius: 18
+    };
+    gameState.units.push(h);
+    return h;
+}
+function createTamedUnitFromTemplate(f, tpl, x, y) {
+    return {
+        id: gameState.nextEntityId++, factionId: f.id, isHero: false, isTank: tpl.role === '탱커', rarity: tpl.rarity, role: tpl.role, element: tpl.element, trait: tpl.trait,
+        typeId: tpl.id, spriteArch: tpl.spriteArch, name: tpl.name, tier: tpl.tier, color: tpl.color, subColor: tpl.subColor, factionColor: f.color,
+        x, y, facingAngle: Math.PI / 2, walkPhase: 0, hp: tpl.hp, maxHp: tpl.hp, atk: tpl.atk, range: tpl.range, speed: tpl.speed, atkSpeed: tpl.atkSpeed, atkCooldown: 0, radius: tpl.radius, targetEntity: null
+    };
+}
+function spawnWildMonsterInContinent(cont) {
+    const x = cont.x + 200 + Math.random() * (cont.w - 400), y = cont.y + 200 + Math.random() * (cont.h - 400);
+    if (gameState.factions.some(f => Math.hypot(f.base.x - x, f.base.y - y) < 420)) return;
+    const pool = MONSTER_TYPES.filter(m => !m.isHiddenBoss && (m.continents.includes(cont.id) || m.tier <= 2));
+    const tpl = pool[Math.floor(Math.random() * pool.length)];
+    gameState.wildMonsters.push({
+        id: gameState.nextEntityId++, isWild: true, continentId: cont.id, typeId: tpl.id, spriteArch: tpl.spriteArch, name: tpl.name,
+        rarity: tpl.rarity, role: tpl.role, element: tpl.element, tier: tpl.tier, trait: tpl.trait, color: tpl.color, subColor: tpl.subColor,
+        x, y, homeX: x, homeY: y, facingAngle: Math.random() * 6, walkPhase: 0, hp: tpl.hp, maxHp: tpl.hp, atk: tpl.atk, range: tpl.range, speed: tpl.speed * 0.72, atkSpeed: tpl.atkSpeed, atkCooldown: 0, radius: tpl.radius, baseCapture: tpl.baseCapture, pop: tpl.pop, wanderTimer: 2, targetEntity: null
+    });
+}
+
+function getPlayerHero() { return gameState.units.find(u => u.factionId === 'player' && u.isHero); }
+function getFaction(id) { return gameState.factions.find(f => f.id === id); }
+function getRootMaster(f) { let c = f, g = 0; while (c && c.masterId && g < 20) { const p = getFaction(c.masterId); if (!p || p.id === c.id) break; c = p; g++; } return c; }
+function areAllies(a, b) { if (a === b) return true; const fA = getFaction(a), fB = getFaction(b); if (!fA || !fB) return false; const rA = getRootMaster(fA).id, rB = getRootMaster(fB).id; return rA === rB || (rA === 'player' && gameState.allies.includes(rB)) || (rB === 'player' && gameState.allies.includes(rA)); }
+function getPlayerVassals() { return gameState.factions.filter(f => !f.isPlayer && getRootMaster(f).id === 'player'); }
+
+function triggerPrimaryAttack() {
+    const hero = getPlayerHero(); if (!hero || gameState.cooldowns.primary > 0) return;
+    exitSpyCamera(true); SoundFX.slash(); gameState.cooldowns.primary = 0.35;
+    const ang = gameState.autoAimTarget ? Math.atan2(gameState.autoAimTarget.y - hero.y, gameState.autoAimTarget.x - hero.x) : hero.facingAngle;
+    hero.facingAngle = ang;
+    const reach = hero.range + 28;
+    gameState.slashEffects.push({ x: hero.x + Math.cos(ang) * 28, y: hero.y + Math.sin(ang) * 28, angle: ang, radius: reach, color: '#38bdf8', life: 0.22, maxLife: 0.22 });
+    hitEnemiesInRadius(hero, hero.x + Math.cos(ang) * (reach * 0.55), hero.y + Math.sin(ang) * (reach * 0.55), reach * 0.85, hero.atk);
+}
+function triggerWhirlwindSkill() {
+    const hero = getPlayerHero(); if (!hero || gameState.cooldowns.whirlwind > 0) return;
+    exitSpyCamera(true); SoundFX.heavySkill(); gameState.cooldowns.whirlwind = 2.4; camera.shake = 9;
+    spawnRingEffect(hero.x, hero.y, '#fbbf24', 155, 0.35);
+    hitEnemiesInRadius(hero, hero.x, hero.y, 155, Math.round(hero.atk * 1.95));
+    addFloatingText(hero.x, hero.y - 38, '💥 CRITICAL! 일섬!', '#fde047');
+}
+function triggerDash() {
+    const hero = getPlayerHero(); if (!hero || gameState.cooldowns.dash > 0) return;
+    exitSpyCamera(true); SoundFX.dash(); gameState.cooldowns.dash = 1.4;
+    let dx = input.joyX, dy = input.joyY;
+    if (dx === 0 && dy === 0) { if (input.keys['KeyW'] || input.keys['ArrowUp']) dy -= 1; if (input.keys['KeyS'] || input.keys['ArrowDown']) dy += 1; if (input.keys['KeyA'] || input.keys['ArrowLeft']) dx -= 1; if (input.keys['KeyD'] || input.keys['ArrowRight']) dx += 1; }
+    const ang = (dx !== 0 || dy !== 0) ? Math.atan2(dy, dx) : hero.facingAngle;
+    hero.dashTimer = 0.18; hero.dashVx = Math.cos(ang) * 680; hero.dashVy = Math.sin(ang) * 680;
+    spawnRingEffect(hero.x, hero.y, '#38bdf8', 48, 0.25);
+}
+function triggerCaptureThrow() {
+    const hero = getPlayerHero(); if (!hero || gameState.cooldowns.capture > 0) return;
+    let target = null, best = 380;
+    gameState.wildMonsters.forEach(w => { const d = Math.hypot(w.x - hero.x, w.y - hero.y); if (d < best && (w.hp / w.maxHp) <= 0.55) { best = d; target = w; } });
+    if (!target) { addFloatingText(hero.x, hero.y - 30, '체력 55% 이하 야생 몬스터에게 사용하세요!', '#fbbf24'); return; }
+    gameState.cooldowns.capture = 0.9; SoundFX.captureThrow();
+    gameState.projectiles.push({ x: hero.x, y: hero.y, target, tx: target.x, ty: target.y, speed: 640, color: '#34d399', isCaptureTalisman: true, attackerFactionId: 'player' });
+}
+function hitEnemiesInRadius(hero, cx, cy, rad, dmg) {
+    let hit = false;
+    gameState.wildMonsters.forEach(w => {
+        if (Math.hypot(w.x - cx, w.y - cy) <= rad + w.radius) {
+            hit = true; w.hp -= Math.round(dmg * 1.3); w.lastAttackerFactionId = 'player';
+            spawnHitParticles(w.x, w.y, '#60a5fa', 5); addFloatingText(w.x, w.y - 20, `-${Math.round(dmg * 1.3)}`, '#fde047');
+        }
+    });
+    gameState.units.forEach(u => {
+        if (!areAllies('player', u.factionId) && Math.hypot(u.x - cx, u.y - cy) <= rad + u.radius) {
+            hit = true; if (!gameState.wars.includes(u.factionId)) gameState.wars.push(u.factionId);
+            u.hp -= dmg; spawnHitParticles(u.x, u.y, '#ef4444', 5);
+        }
+    });
+    gameState.factions.forEach(f => {
+        if (!areAllies('player', f.id) && Math.hypot(f.base.x - cx, f.base.y - cy) <= rad + f.base.radius) {
+            hit = true; if (!gameState.wars.includes(f.id)) gameState.wars.push(f.id);
+            f.base.hp -= dmg; spawnHitParticles(f.base.x, f.base.y, '#fbbf24', 6);
+            if (f.base.hp <= 0) conquerFactionBase(getFaction('player'), f);
+        }
+    });
+    if (hit) { gameState.combatCombo.count++; gameState.combatCombo.timer = 4.0; camera.shake = Math.max(camera.shake, 3); }
+}
+
+function conquerFactionBase(att, def) {
+    if (!att || !def) return;
+    const root = getRootMaster(att); if (root.id === getRootMaster(def).id) return;
+    def.masterId = root.id; def.base.hp = def.base.maxHp;
+    gameState.wars = gameState.wars.filter(id => id !== def.id);
+    if (root.isPlayer) { SoundFX.conquer(); checkOnboardingProgress(); showToast('👑', `[${def.name}] 왕국 정복 완료! 속국으로 편입되었습니다!`); }
+}
+
+function executeCaptureAttempt(faction, w) {
+    const idx = gameState.wildMonsters.indexOf(w);
+    if (idx !== -1) gameState.wildMonsters.splice(idx, 1);
+    const tpl = MONSTER_TYPES.find(m => m.id === w.typeId) || MONSTER_TYPES[0];
+    if (!gameState.unlockedSpecies.includes(tpl.id)) gameState.unlockedSpecies.push(tpl.id);
+    gameState.onboarding.huntedCount++;
+    const curDep = gameState.units.filter(u => u.factionId === 'player' && !u.isHero && u.deployed !== false).length;
+    if (curDep < 4) { const u = createTamedUnitFromTemplate(faction, tpl, w.x, w.y); u.deployed = true; gameState.units.push(u); }
+    else gameState.garrisonMonsters.push({ id: gameState.nextEntityId++, typeId: tpl.id, name: tpl.name, evoStage: 1, role: 'guard' });
+    SoundFX.captureSuccess(); checkOnboardingProgress();
+    addFloatingText(w.x, w.y - 28, `✨ ${tpl.name} 포획 성공!`, '#34d399');
+}
+
+function gainHeroExp(h, amt) {
+    if (!h) return;
+    h.exp += amt;
+    while (h.exp >= h.maxExp && h.level < 200) {
+        h.exp -= h.maxExp; h.level++; h.maxExp = Math.round(h.maxExp * 1.2 + 40);
+        h.maxHp += 175; h.hp = h.maxHp; h.atk += 17;
+        if (h.factionId === 'player') { SoundFX.captureSuccess(); addFloatingText(h.x, h.y - 42, `⭐ LEVEL UP! (Lv.${h.level})`, '#fde047'); }
+    }
+}
+
+function updateSimulation(dt) {
+    gameState.elapsedTime += dt;
+    Object.keys(gameState.cooldowns).forEach(k => { if (gameState.cooldowns[k] > 0) gameState.cooldowns[k] = Math.max(0, gameState.cooldowns[k] - dt); });
+    if (gameState.combatCombo.timer > 0) { gameState.combatCombo.timer -= dt; if (gameState.combatCombo.timer <= 0) gameState.combatCombo.count = 0; }
+
+    const gBonus = getGarrisonBonuses(), prog = getRealmProgression();
+    gameState.factions.forEach(f => {
+        const ti = BASE_TIERS[f.base.tier - 1];
+        f.mana += ti.income * (f.isPlayer ? prog.incomeMult : 0.6) * dt;
+        if (f.isPlayer && gBonus.mineManaPerSec > 0) f.mana += gBonus.mineManaPerSec * dt;
+        if (f.civ && f.civ.citizens) {
+            f.civ.citizens.forEach(c => {
+                const dx = c.tx - c.x, dy = c.ty - c.y, d = Math.hypot(dx, dy);
+                if (d < 4) { const a = Math.random() * 6.28, r = 35 + Math.random() * 90; c.tx = f.base.x + Math.cos(a) * r; c.ty = f.base.y + Math.sin(a) * r; }
+                else { c.x += (dx / d) * c.speed * dt; c.y += (dy / d) * c.speed * dt; c.walkPhase += dt * 8; }
+            });
+        }
+        f.base.attackTimer -= dt;
+        if (f.base.attackTimer <= 0) {
+            const target = (!f.isPlayer && !isHostileToPlayer(f))
+                ? gameState.wildMonsters.find(w => Math.hypot(w.x - f.base.x, w.y - f.base.y) < ti.towerRange)
+                : gameState.units.find(u => !areAllies(f.id, u.factionId) && (f.isPlayer ? isHostileToPlayer(getFaction(u.factionId)) : true) && Math.hypot(u.x - f.base.x, u.y - f.base.y) < ti.towerRange);
+            if (target) { f.base.attackTimer = 1.2; gameState.projectiles.push({ x: f.base.x, y: f.base.y - 20, target, tx: target.x, ty: target.y, speed: 460, damage: ti.towerAtk, color: f.lightColor, attackerFactionId: f.id }); }
+        }
+    });
+
+    const hero = getPlayerHero();
+    if (hero) {
+        let best = null, bd = 380;
+        gameState.wildMonsters.forEach(w => { const d = Math.hypot(w.x - hero.x, w.y - hero.y); if (d < bd) { bd = d; best = w; } });
+        gameState.autoAimTarget = best;
+
+        const cont = getContinentAt(hero.x, hero.y) || CONTINENTS[0];
+        if (hero.dashTimer > 0) {
+            hero.dashTimer -= dt;
+            hero.x = clamp(hero.x + hero.dashVx * dt, cont.x + 25, cont.x + cont.w - 25);
+            hero.y = clamp(hero.y + hero.dashVy * dt, cont.y + 25, cont.y + cont.h - 25);
+        } else {
+            let dx = input.joyX, dy = input.joyY;
+            if (dx === 0 && dy === 0) {
+                if (input.keys['KeyW'] || input.keys['ArrowUp']) dy -= 1;
+                if (input.keys['KeyS'] || input.keys['ArrowDown']) dy += 1;
+                if (input.keys['KeyA'] || input.keys['ArrowLeft']) dx -= 1;
+                if (input.keys['KeyD'] || input.keys['ArrowRight']) dx += 1;
+                if (dx !== 0 || dy !== 0) { const l = Math.hypot(dx, dy); dx /= l; dy /= l; }
+            }
+            if (dx !== 0 || dy !== 0) {
+                exitSpyCamera(true);
+                hero.x = clamp(hero.x + dx * hero.speed * dt, cont.x + 25, cont.x + cont.w - 25);
+                hero.y = clamp(hero.y + dy * hero.speed * dt, cont.y + 25, cont.y + cont.h - 25);
+                hero.walkPhase += dt * 10; hero.facingAngle = Math.atan2(dy, dx);
+            }
+        }
+        if (gameState.spyCamFactionId) {
+            const st = getFaction(gameState.spyCamFactionId);
+            if (st) { camera.x += (st.base.x - camera.x) * Math.min(1, dt * 6); camera.y += (st.base.y - camera.y) * Math.min(1, dt * 6); }
+        } else {
+            camera.x += (hero.x - camera.x) * Math.min(1, dt * 7); camera.y += (hero.y - camera.y) * Math.min(1, dt * 7);
+        }
+        if (camera.shake > 0) { camera.x += (Math.random() - 0.5) * camera.shake * 2; camera.y += (Math.random() - 0.5) * camera.shake * 2; camera.shake = Math.max(0, camera.shake - dt * 32); }
+    }
+
+    const myPets = gameState.units.filter(u => u.factionId === 'player' && !u.isHero && u.deployed !== false);
+    myPets.forEach((m, idx) => {
+        m.atkCooldown = Math.max(0, m.atkCooldown - dt);
+        const threat = gameState.wildMonsters.find(w => Math.hypot(w.x - (hero ? hero.x : m.x), w.y - (hero ? hero.y : m.y)) < 300);
+        if (threat) {
+            const d = Math.hypot(threat.x - m.x, threat.y - m.y);
+            if (d > m.range + threat.radius) { m.x += ((threat.x - m.x) / d) * m.speed * dt; m.y += ((threat.y - m.y) / d) * m.speed * dt; m.walkPhase += dt * 10; m.facingAngle = Math.atan2(threat.y - m.y, threat.x - m.x); }
+            else if (m.atkCooldown <= 0) { m.atkCooldown = m.atkSpeed; threat.hp -= m.atk; threat.lastAttackerFactionId = 'player'; spawnHitParticles(threat.x, threat.y, m.color, 4); }
+        } else if (hero) {
+            const ang = (idx / Math.max(1, myPets.length)) * 6.28 + gameState.elapsedTime * 0.5;
+            const fx = hero.x + Math.cos(ang) * 65, fy = hero.y + Math.sin(ang) * 65, d = Math.hypot(fx - m.x, fy - m.y);
+            if (d > 14) { m.x += ((fx - m.x) / d) * m.speed * dt; m.y += ((fy - m.y) / d) * m.speed * dt; m.walkPhase += dt * 8; m.facingAngle = Math.atan2(fy - m.y, fx - m.x); }
+        }
+    });
+
+    for (let i = gameState.wildMonsters.length - 1; i >= 0; i--) {
+        const w = gameState.wildMonsters[i];
+        if (w.hp <= 0) {
+            spawnHitParticles(w.x, w.y, w.color, 12);
+            if (w.isMythicRaidBoss && gameState.activeMythicRaid) {
+                const p = getFaction('player'); if (p) p.mana += gameState.activeMythicRaid.raidObj.rewardMana;
+                if (gameState.activeMythicRaid.olympusGodId) gameState.olympus.defeatedGods.push(gameState.activeMythicRaid.olympusGodId);
+                if (hero) { hero.x = gameState.activeMythicRaid.returnX; hero.y = gameState.activeMythicRaid.returnY; }
+                gameState.activeMythicRaid = null; SoundFX.conquer(); showToast('🏆', '신화 레이드 토벌 대성공!');
+            }
+            if (w.lastAttackerFactionId === 'player') {
+                const p = getFaction('player'); if (p) p.mana += w.tier * 30;
+                gameState.onboarding.huntedCount++; checkOnboardingProgress(); gainHeroExp(hero, w.tier * 55);
+                addFloatingText(w.x, w.y - 18, `+${w.tier * 30} 💎`, '#38bdf8');
+            }
+            gameState.wildMonsters.splice(i, 1);
+        }
+    }
+
+    for (let i = gameState.projectiles.length - 1; i >= 0; i--) {
+        const p = gameState.projectiles[i];
+        if (p.target && p.target.hp > 0) { p.tx = p.target.x; p.ty = p.target.y; }
+        const dx = p.tx - p.x, dy = p.ty - p.y, d = Math.hypot(dx, dy);
+        if (d < 16) {
+            if (p.isCaptureTalisman && p.target && p.target.hp > 0) executeCaptureAttempt(getFaction('player'), p.target);
+            else if (p.target && p.target.hp > 0) p.target.hp -= p.damage;
+            gameState.projectiles.splice(i, 1);
+        } else { p.x += (dx / d) * p.speed * dt; p.y += (dy / d) * p.speed * dt; }
+    }
+    for (let i = gameState.slashEffects.length - 1; i >= 0; i--) { gameState.slashEffects[i].life -= dt; if (gameState.slashEffects[i].life <= 0) gameState.slashEffects.splice(i, 1); }
+    for (let i = gameState.particles.length - 1; i >= 0; i--) { const pt = gameState.particles[i]; pt.life -= dt; if (pt.type === 'ring') pt.radius += (pt.maxRadius - pt.radius) * 8 * dt; else { pt.x += pt.vx * dt; pt.y += pt.vy * dt; } if (pt.life <= 0) gameState.particles.splice(i, 1); }
+    for (let i = gameState.floatingTexts.length - 1; i >= 0; i--) { const ft = gameState.floatingTexts[i]; ft.y -= 32 * dt; ft.life -= dt; if (ft.life <= 0) gameState.floatingTexts.splice(i, 1); }
+}
+
+function render() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    ctx.translate(canvas.width / 2, canvas.height / 2);
+    ctx.scale(camera.zoom, camera.zoom);
+    ctx.translate(-camera.x, -camera.y);
+
+    ctx.fillStyle = '#184b8c';
+    ctx.fillRect(-1000, -1000, WORLD_WIDTH + 2000, WORLD_HEIGHT + 2000);
+
+    const vL = camera.x - (canvas.width / 2) / camera.zoom - 260, vR = camera.x + (canvas.width / 2) / camera.zoom + 260;
+    const vT = camera.y - (canvas.height / 2) / camera.zoom - 260, vB = camera.y + (canvas.height / 2) / camera.zoom + 260;
+
+    CONTINENTS.forEach(c => {
+        if (c.x + c.w < vL - 250 || c.x > vR + 250 || c.y + c.h < vT - 250 || c.y > vB + 250) return;
+        const drawPoly = (pad) => {
+            ctx.beginPath();
+            c.poly.forEach((pt, i) => { const px = c.x - pad + pt[0] * (c.w + pad * 2), py = c.y - pad + pt[1] * (c.h + pad * 2); if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py); });
+            ctx.closePath();
+        };
+        ctx.fillStyle = '#2563eb'; drawPoly(110); ctx.fill();
+        ctx.fillStyle = '#e7d29c'; drawPoly(26); ctx.fill();
+        ctx.save(); drawPoly(0); ctx.clip();
+
+        const tileTex = (c.id === 'c_meadow' && ExternalAssets.grass) ? ExternalAssets.grass : ArtSprites.tiles[c.id];
+        if (tileTex) {
+            for (let gx = Math.max(c.x, Math.floor(vL / 256) * 256); gx < Math.min(c.x + c.w, vR); gx += 256)
+                for (let gy = Math.max(c.y, Math.floor(vT / 256) * 256); gy < Math.min(c.y + c.h, vB); gy += 256) ctx.drawImage(tileTex, gx, gy, 256, 256);
+        }
+        const midX = c.x + c.w * 0.5, midY = c.y + c.h * 0.52;
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = '#9ca3af'; ctx.lineWidth = 42; ctx.beginPath(); ctx.moveTo(c.x + 250, midY); ctx.lineTo(c.x + c.w - 250, midY); ctx.stroke();
+        ctx.strokeStyle = '#d6c7a9'; ctx.lineWidth = 34; ctx.stroke();
+        ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 48; ctx.beginPath(); ctx.moveTo(c.x + 120, midY - 180); ctx.bezierCurveTo(c.x + c.w * 0.35, midY + 180, c.x + c.w * 0.65, midY - 180, c.x + c.w - 120, midY + 120); ctx.stroke();
+        for (let cx = c.x + 240; cx < c.x + c.w - 240; cx += 128) if (Math.abs(cx - midX) > 90) ctx.drawImage(ArtSprites.cliffWall, cx, midY - 224);
+        ctx.drawImage(ArtSprites.stoneBridge, midX - 68, midY - 42);
+        ctx.restore();
+    });
+
+    gameState.decorations.forEach(dec => {
+        if (dec.x < vL || dec.x > vR || dec.y < vT || dec.y > vB) return;
+        ctx.save(); ctx.translate(dec.x, dec.y);
+        if (dec.propType === 'ruins') ctx.drawImage(ArtSprites.greekRuins, -60, -76);
+        else if (dec.propType === 'camp') ctx.drawImage(ArtSprites.campProps, -48, -52);
+        else if (dec.propType === 'fence') ctx.drawImage(ArtSprites.woodenFence, -36, -24);
+        else if (dec.propType === 'pine') ctx.drawImage(ArtSprites.treePine, -36, -78);
+        else ctx.drawImage(ArtSprites.treeGreen, -36, -78);
+        ctx.restore();
+    });
+
+    gameState.factions.forEach(f => {
+        if (f.base.x >= vL - 600 && f.base.x <= vR + 600 && f.base.y >= vT - 600 && f.base.y <= vB + 600) {
+            const b = f.base, civ = f.civ, isPlayerSide = getRootMaster(f).id === 'player', isHostile = isHostileToPlayer(f);
+            ctx.strokeStyle = isPlayerSide ? 'rgba(56, 189, 248, 0.45)' : (isHostile ? 'rgba(244, 63, 94, 0.65)' : 'rgba(250, 204, 21, 0.35)');
+            ctx.lineWidth = 2; ctx.setLineDash([8, 6]); ctx.beginPath(); ctx.arc(b.x, b.y, 195, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+            ctx.drawImage(ArtSprites.stoneGate, b.x - 36, b.y + 85);
+            if (civ && civ.buildings) civ.buildings.forEach(bld => {
+                const houseImg = ExternalAssets.house || (bld.type === 'barracks' ? ArtSprites.manorBlue : ArtSprites.houseRed);
+                ctx.drawImage(houseImg, b.x + bld.offsetX - 66, b.y + bld.offsetY - 104, 132, 120);
+            });
+            if (civ && civ.citizens) civ.citizens.forEach(c => {
+                const spr = getCelHumanSprite('citizen', c.color, null, '#451a03', c.tx >= c.x ? 'right' : 'left', Math.floor(gameState.elapsedTime * 5 + c.walkPhase) % 2);
+                ctx.drawImage(spr, Math.round(c.x - 18), Math.round(c.y - 36), 36, 40);
+            });
+            const castleImg = ExternalAssets.castle || (f.isPlayer ? ArtSprites.playerCastle : ArtSprites.castleGrand);
+            ctx.drawImage(castleImg, b.x - 92, b.y - 156, 184, 176);
+            const cp = calculateFactionCP(f), gr = getNationGrade(cp);
+            ctx.font = 'bold 11px "Noto Sans KR"'; ctx.textAlign = 'center';
+            const tag = isPlayerSide ? '' : (gameState.allies.includes(f.id) ? ' [🤝동맹]' : (isHostile ? ' [⚔️적대]' : ' [🕊️평화]'));
+            const title = `[${gr.grade}] ${f.name} (${cp.toLocaleString()} CP)${tag}`;
+            ctx.fillStyle = '#1a1523'; ctx.fillText(title, b.x + 1, b.y + b.radius + 19);
+            ctx.fillStyle = isPlayerSide ? '#7dd3fc' : '#fef08a'; ctx.fillText(title, b.x, b.y + b.radius + 18);
+            drawHealthBar(ctx, b.x, b.y - 158, b.radius * 2.4, 6, b.hp / b.maxHp, f.color);
+        }
+    });
+
+    const player = getFaction('player');
+    gameState.wildMonsters.forEach(w => { if (w.x >= vL && w.x <= vR && w.y >= vT && w.y <= vB) drawCelMonster(ctx, w, null, player); });
+    [...gameState.units].sort((a, b) => a.y - b.y).forEach(u => {
+        if (u.x < vL || u.x > vR || u.y < vT || u.y > vB) return;
+        const f = getFaction(u.factionId);
+        if (u.isHero) drawHeroCharacter(ctx, u, f); else drawCelMonster(ctx, u, f, player);
+    });
+
+    gameState.slashEffects.forEach(s => { ctx.save(); ctx.globalAlpha = s.life / s.maxLife; ctx.strokeStyle = s.color; ctx.lineWidth = 10; ctx.beginPath(); ctx.arc(s.x, s.y, s.radius * 0.72, s.angle - 1.1, s.angle + 1.1); ctx.stroke(); ctx.restore(); });
+    gameState.projectiles.forEach(p => { ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(p.x, p.y, 6, 0, Math.PI * 2); ctx.fill(); });
+    gameState.particles.forEach(pt => {
+        ctx.save(); ctx.globalAlpha = Math.max(0, pt.life * 1.6);
+        if (pt.type === 'ring') { ctx.strokeStyle = pt.color; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.radius, 0, Math.PI * 2); ctx.stroke(); }
+        else { ctx.fillStyle = pt.color; ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2); ctx.fill(); }
+        ctx.restore();
+    });
+    gameState.floatingTexts.forEach(ft => { ctx.font = '900 13px "Noto Sans KR"'; ctx.textAlign = 'center'; ctx.fillStyle = '#1a1523'; ctx.fillText(ft.text, ft.x + 1, ft.y + 1); ctx.fillStyle = ft.color; ctx.fillText(ft.text, ft.x, ft.y); });
+
+    ctx.restore();
+    renderMinimap();
+}
+
+function drawCelMonster(ctx, m, ownerFaction, playerFaction) {
+    ctx.save(); ctx.translate(Math.round(m.x), Math.round(m.y));
+    let scale = m.olympusGodId ? 2.55 : (m.isMythicRaidBoss || m.isHiddenBoss ? 2.05 : (m.rarity === 'LR' ? 1.35 : (m.rarity === 'UR' ? 1.15 : 0.92)));
+    const drawSize = Math.round(96 * scale);
+    const ang = m.facingAngle || 0;
+    const dir = Math.abs(Math.cos(ang)) > Math.abs(Math.sin(ang)) ? (Math.cos(ang) >= 0 ? 'right' : 'left') : (Math.sin(ang) >= 0 ? 'down' : 'up');
+    const spr = getCelMonsterSprite(m, dir, Math.floor(gameState.elapsedTime * 5 + m.walkPhase) % 2);
+    ctx.drawImage(spr, -drawSize / 2, -drawSize + 14, drawSize, drawSize);
+
+    const topY = -drawSize + 10, capturable = m.isWild && (m.hp / m.maxHp) <= 0.55;
+    ctx.font = 'bold 11px "Noto Sans KR"'; ctx.textAlign = 'center';
+    const label = capturable ? `🔮 포획가능 · ${m.name}` : `[${m.rarity}] ${m.name}`;
+    ctx.fillStyle = '#1a1523'; ctx.fillText(label, 1, topY - 7);
+    ctx.fillStyle = capturable ? '#34d399' : (ownerFaction ? ownerFaction.lightColor : '#ffffff'); ctx.fillText(label, 0, topY - 8);
+    drawHealthBar(ctx, 0, topY - 3, Math.max(44, drawSize * 0.65), 5, m.hp / m.maxHp, capturable ? '#10b981' : '#f59e0b');
+    ctx.restore();
+}
+
+function drawHeroCharacter(ctx, u, f) {
+    ctx.save(); ctx.translate(Math.round(u.x), Math.round(u.y));
+    const ang = u.facingAngle || Math.PI / 2;
+    const dir = Math.abs(Math.cos(ang)) > Math.abs(Math.sin(ang)) ? (Math.cos(ang) >= 0 ? 'right' : 'left') : (Math.sin(ang) >= 0 ? 'down' : 'up');
+    const spr = (u.factionId === 'player' && ExternalAssets.hero) ? ExternalAssets.hero : getCelHumanSprite('king', u.color || '#3b82f6', u.capeColor || '#1d4ed8', u.factionId === 'player' ? '#5c3a21' : '#facc15', dir, Math.floor(u.walkPhase * 0.8) % 2);
+    ctx.drawImage(spr, -32, -62, 64, 72);
+    ctx.font = 'bold 11px "Noto Sans KR"'; ctx.textAlign = 'center';
+    const nameStr = `👑 ${u.name} (Lv.${u.level || 1})`;
+    ctx.fillStyle = '#1a1523'; ctx.fillText(nameStr, 1, -67);
+    ctx.fillStyle = f ? f.lightColor : '#ffffff'; ctx.fillText(nameStr, 0, -68);
+    drawHealthBar(ctx, 0, -61, 44, 5, u.hp / u.maxHp, '#22c55e');
+    ctx.restore();
+}
+
+function drawHealthBar(ctx, cx, y, w, h, ratio, color) {
+    ctx.fillStyle = '#1a1523'; ctx.fillRect(cx - w / 2 - 1, y - 1, w + 2, h + 2);
+    ctx.fillStyle = color; ctx.fillRect(cx - w / 2, y, w * clamp(ratio, 0, 1), h);
+}
+function renderMinimap() {
+    const mw = miniCanvas.width, mh = miniCanvas.height;
+    miniCtx.clearRect(0, 0, mw, mh); miniCtx.fillStyle = '#184b8c'; miniCtx.fillRect(0, 0, mw, mh);
+    CONTINENTS.forEach(c => { miniCtx.fillStyle = c.bg; miniCtx.fillRect((c.x / WORLD_WIDTH) * mw, (c.y / WORLD_HEIGHT) * mh, (c.w / WORLD_WIDTH) * mw, (c.h / WORLD_HEIGHT) * mh); });
+    gameState.factions.forEach(f => { miniCtx.fillStyle = f.color; miniCtx.beginPath(); miniCtx.arc((f.base.x / WORLD_WIDTH) * mw, (f.base.y / WORLD_HEIGHT) * mh, f.isPlayer ? 3.8 : 2, 0, Math.PI * 2); miniCtx.fill(); });
+}
+
+// ============================================================================
+// 6. INPUTS, HUD UPDATES & BOOTSTRAP
+// ============================================================================
+const joyZone = document.getElementById('joystickZone'), joyKnob = document.getElementById('joystickKnob');
+joyZone.addEventListener('touchstart', e => { e.preventDefault(); const t = e.changedTouches[0]; input.joyTouchId = t.identifier; updateJoystick(t.clientX, t.clientY); }, { passive: false });
+joyZone.addEventListener('touchmove', e => { e.preventDefault(); for (let i = 0; i < e.changedTouches.length; i++) if (e.changedTouches[i].identifier === input.joyTouchId) updateJoystick(e.changedTouches[i].clientX, e.changedTouches[i].clientY); }, { passive: false });
+function resetJoystick(e) { for (let i = 0; i < e.changedTouches.length; i++) if (e.changedTouches[i].identifier === input.joyTouchId) { input.joyTouchId = null; input.joyX = 0; input.joyY = 0; joyKnob.style.transform = 'translate(0px,0px)'; } }
+joyZone.addEventListener('touchend', resetJoystick); joyZone.addEventListener('touchcancel', resetJoystick);
+function updateJoystick(cx, cy) {
+    const r = joyZone.getBoundingClientRect(), mx = r.left + r.width / 2, my = r.top + r.height / 2, maxR = r.width * 0.36;
+    let dx = cx - mx, dy = cy - my, d = Math.hypot(dx, dy); if (d > maxR) { dx = (dx / d) * maxR; dy = (dy / d) * maxR; }
+    joyKnob.style.transform = `translate(${dx}px,${dy}px)`; input.joyX = dx / maxR; input.joyY = dy / maxR;
+}
+canvas.addEventListener('mousedown', e => { if (!gameState.started) return; if (e.button === 0) triggerPrimaryAttack(); else if (e.button === 2) triggerWhirlwindSkill(); });
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+window.addEventListener('keydown', e => {
+    if (document.activeElement.tagName === 'INPUT') return;
+    input.keys[e.code] = true;
+    if (!gameState.started) return;
+    if (e.code === 'KeyJ') triggerPrimaryAttack(); else if (e.code === 'KeyK') triggerWhirlwindSkill();
+    else if (e.code === 'Space') { e.preventDefault(); triggerDash(); } else if (e.code === 'KeyC') triggerCaptureThrow();
+    else if (e.code === 'KeyH' || e.code === 'Tab') { e.preventDefault(); toggleQuickMenuBar(); }
+});
+window.addEventListener('keyup', e => { input.keys[e.code] = false; });
+
+function toggleSquadStance() { gameState.squadStance = gameState.squadStance === 'follow' ? 'charge' : 'follow'; document.getElementById('btnStanceLabel').textContent = gameState.squadStance === 'follow' ? '호위' : '돌격'; }
+function callVassalSupport() { const v = getPlayerVassals(); if (v.length === 0) { showToast('👑', '복속시킨 속국이 없습니다!'); return; } showToast('📯', `${v.length}개 속국 지원군 집결!`); }
+function upgradePlayerBase() {
+    const p = getFaction('player'), cur = BASE_TIERS[p.base.tier - 1];
+    if (!cur.upgradeCost || p.mana < cur.upgradeCost) { showToast('💎', '영혼석이 부족합니다!'); return; }
+    p.mana -= cur.upgradeCost; p.base.tier++; SoundFX.captureSuccess(); showToast('🏰', '성채 증축 완료!'); updateHUD();
+}
+function buildOrUpgradeWall() { const p = getFaction('player'); if (p.mana < 220) { showToast('💎', '영혼석 부족!'); return; } p.mana -= 220; p.base.wallLevel++; p.base.wallHp = 3000; showToast('🧱', '외곽 성벽 건설 완료!'); updateHUD(); }
+function buildDefenseTurret() { const p = getFaction('player'); if (p.mana < 180) { showToast('💎', '영혼석 부족!'); return; } p.mana -= 180; p.base.turrets.push({ x: p.base.x + 80, y: p.base.y + 80 }); showToast('🗼', '방어탑 증설 완료!'); updateHUD(); }
+function rewardMyCitizens() { const p = getFaction('player'); if (p.mana < 100) return; p.mana -= 100; boostAllLoyalty(25); showToast('🎁', '백성 포상금 하사 완료!'); updateHUD(); }
+function travelToContinent(cid) {
+    const c = CONTINENTS.find(x => x.id === cid), h = getPlayerHero();
+    if (c && h) { h.x = c.dockX; h.y = c.dockY + 50; camera.x = h.x; camera.y = h.y; toggleDrawer('continentDrawer'); showToast('🧭', `[${c.name}] 도착!`); }
+}
+
+function updateHUD() {
+    const p = getFaction('player'), h = getPlayerHero(); if (!p) return;
+    const ti = BASE_TIERS[p.base.tier - 1], prog = getRealmProgression(), cp = calculateFactionCP(p), gr = getNationGrade(cp);
+    const activeSq = gameState.units.filter(u => u.factionId === 'player' && !u.isHero && u.deployed !== false);
+
+    document.getElementById('hudPlayerName').textContent = p.name;
+    document.getElementById('hudRealmTitle').textContent = `${prog.stageName} (${prog.count}/${prog.total})`;
+    document.getElementById('hudPlayerRank').textContent = `[등급: ${gr.grade} · ${cp.toLocaleString()} CP]`;
+    document.getElementById('hudMana').textContent = Math.floor(p.mana).toLocaleString();
+    document.getElementById('hudPop').textContent = `${activeSq.length}/4·보관${gameState.garrisonMonsters.length}`;
+    document.getElementById('hudVassals').textContent = `속국${getPlayerVassals().length}·동맹${gameState.allies.length}`;
+    if (h) { document.getElementById('hudHeroLv').textContent = `Lv.${h.level}`; document.getElementById('hudHeroHpBar').style.width = `${(h.hp / h.maxHp) * 100}%`; }
+
+    const ob = gameState.onboarding, stepTexts = {
+        1: '야생 몬스터를 사냥하거나 포획하여 첫 파트너를 영입하세요! (+150💎)',
+        2: '[🃏 카드팩]을 뽑고 [📚 도감·보직]에서 성안 5대 보직을 배정하세요! (+250💎)',
+        3: '[🕵️ 첩보·50국]에서 타국과 동맹을 맺거나 정복하세요! (+400💎)',
+        4: '통치 왕국 5개를 달성해 [나라]로 승격하고 올림푸스에 도전하세요! (+800💎)',
+        5: '모든 시스템 해금 완료! 50개 왕국을 통합하고 제우스를 토벌하세요!'
+    };
+    document.getElementById('guideStepBadge').textContent = ob.step >= 5 ? 'DONE' : `STEP ${ob.step}/4`;
+    document.getElementById('guideQuestText').textContent = stepTexts[ob.step] || stepTexts[5];
+    if (ob.unlockedAll) document.getElementById('btnUnlockAllMenus').classList.add('hidden');
+    ['cardpack', 'codex', 'diplomacy', 'royal', 'odyssey', 'raid', 'olympus'].forEach(mk => { const el = document.getElementById(`menuBtn-${mk}`); if (el) el.classList.toggle('menu-locked', !isMenuUnlocked(mk)); });
+
+    document.getElementById('cd-primary').style.height = `${(gameState.cooldowns.primary / 0.35) * 100}%`;
+    document.getElementById('cd-whirlwind').style.height = `${(gameState.cooldowns.whirlwind / 2.4) * 100}%`;
+    document.getElementById('cd-dash').style.height = `${(gameState.cooldowns.dash / 1.4) * 100}%`;
+    document.getElementById('cd-capture').style.height = `${(gameState.cooldowns.capture / 0.9) * 100}%`;
+    document.getElementById('upgradeCostLabel').textContent = ti.upgradeCost ? `${ti.upgradeCost}💎` : 'MAX';
+
+    document.getElementById('totalOwnedBadge').textContent = activeSq.length + gameState.garrisonMonsters.length;
+    document.getElementById('codexProgressBadge').textContent = `${gameState.unlockedSpecies.length}/${MONSTER_TYPES.length}`;
+    document.getElementById('activeSquadGrid').innerHTML = activeSq.map(u => {
+        const sprUrl = getCelMonsterSprite(u, 'right', 0).toDataURL();
+        return `<div class="p-2 rounded-xl bg-slate-950 border border-emerald-500/40 flex items-center justify-between gap-2"><img src="${sprUrl}" class="w-10 h-10 object-contain"><div class="flex-1 min-w-0"><div class="font-bold text-white truncate">[${u.rarity}] ${u.name}</div><div class="text-[10px] text-slate-400">ATK ${u.atk} · HP ${u.hp}</div></div><button onclick="sendUnitToVirtualGarrison(${u.id})" class="px-2 py-1 rounded bg-slate-700 text-cyan-200 font-bold text-[10px]">🏰 보관</button></div>`;
+    }).join('') || '<div class="col-span-2 text-center text-slate-400 py-2">출격 중인 펫이 없습니다.</div>';
+
+    document.getElementById('virtualGarrisonGrid').innerHTML = gameState.garrisonMonsters.map(g => {
+        const tpl = MONSTER_TYPES.find(m => m.id === g.typeId) || MONSTER_TYPES[0];
+        const sprUrl = getCelMonsterSprite(tpl, 'right', 0).toDataURL();
+        return `<div class="p-2 rounded-xl bg-slate-950 border border-slate-800 flex items-center gap-2"><img src="${sprUrl}" class="w-10 h-10 object-contain"><div class="flex-1 min-w-0"><div class="font-bold text-white truncate">${g.name}</div><select onchange="changeGarrisonRole(${g.id}, this.value)" class="mt-1 bg-slate-900 border border-slate-700 rounded px-1 py-0.5 text-cyan-200 text-[10px]">${GARRISON_ROLES.map(r => `<option value="${r.id}" ${g.role === r.id ? 'selected' : ''}>${r.name}</option>`).join('')}</select></div><button onclick="deployFromVirtualGarrison(${g.id})" class="px-2 py-1 rounded bg-emerald-600 text-white font-black text-[10px]">⚔️ 출격</button></div>`;
+    }).join('') || '<div class="col-span-2 text-center text-slate-400 py-3">성안 보관소가 비어 있습니다.</div>';
+
+    document.getElementById('collectionCodexGrid').innerHTML = MONSTER_TYPES.map(m => {
+        const unlocked = gameState.unlockedSpecies.includes(m.id), sprUrl = getCelMonsterSprite(m, 'right', 0).toDataURL();
+        return `<div class="p-2 rounded-xl border ${unlocked ? 'border-amber-400/60 bg-slate-900' : 'border-slate-800 bg-slate-950/60 opacity-60'} flex flex-col items-center text-center"><img src="${sprUrl}" class="w-12 h-12 object-contain"><div class="font-black text-[11px] text-amber-200 mt-1 truncate w-full">[${m.rarity}] ${m.name}</div><div class="text-[9px] text-slate-400 line-clamp-1">${m.desc}</div></div>`;
+    }).join('');
+
+    const curCont = h ? (getContinentAt(h.x, h.y) || CONTINENTS[0]) : CONTINENTS[0];
+    const listF = gameState.factions.filter(f => !f.isPlayer && (diploFilterMode === 'all' || f.continentId === curCont.id)).slice(0, 15);
+    document.getElementById('diplomacyList').innerHTML = listF.map(f => {
+        const isVassal = getRootMaster(f).id === 'player', isAlly = gameState.allies.includes(f.id), isWar = isHostileToPlayer(f), spy = gameState.spies.find(s => s.factionId === f.id);
+        const tag = isVassal ? `<span class="text-purple-300 font-bold text-[10px]">👑 속국</span>`
+            : (isAlly ? `<div class="flex gap-1"><button onclick="breakAllianceWithFaction('${f.id}',false)" class="px-1.5 py-0.5 rounded bg-slate-700 text-amber-200 text-[10px]">💔 해제</button><button onclick="breakAllianceWithFaction('${f.id}',true)" class="px-1.5 py-0.5 rounded bg-rose-800 text-white font-bold text-[10px]">⚔️ 배신</button></div>`
+            : (isWar ? `<span class="text-rose-400 font-bold text-[10px]">⚔️ 전쟁중</span>`
+            : `<div class="flex gap-1"><button onclick="formAllianceWithFaction('${f.id}')" class="px-1.5 py-0.5 rounded bg-sky-700 text-white text-[10px]">🤝 동맹</button><button onclick="declareWarWithFaction('${f.id}')" class="px-1.5 py-0.5 rounded bg-rose-800 text-white text-[10px]">⚔️ 개전</button></div>`));
+        const spyRow = spy ? `<div class="flex gap-1 mt-1"><button onclick="enterSpyCamera('${f.id}')" class="px-2 py-0.5 rounded bg-indigo-600 text-white text-[10px]">👁️ 시점보기</button><button onclick="executeSpySabotage('${f.id}','steal')" class="px-2 py-0.5 rounded bg-emerald-700 text-white text-[10px]">💰 절도</button><button onclick="executeSpySabotage('${f.id}','gate')" class="px-2 py-0.5 rounded bg-rose-700 text-white text-[10px]">🐎 성문파괴</button></div>`
+            : `<button onclick="dispatchSpyToFaction('${f.id}')" class="mt-1 px-2 py-0.5 rounded bg-indigo-700 text-white text-[10px]">🕵️ 첩자파견(150💎)</button>`;
+        return `<div class="p-1.5 rounded bg-slate-900 border border-slate-800"><div class="flex justify-between items-center"><b class="text-slate-100">${f.name}</b>${tag}</div>${spyRow}</div>`;
+    }).join('');
+
+    const r = gameState.royal;
+    document.getElementById('royalFamilyStatus').innerHTML = `<div>배우자: <b class="text-pink-300">${r.spouseName || '미혼'}</b></div><div class="text-[10px] text-emerald-300">${r.spouseBuffDesc || '혼인 시 영구 동맹 & 권능 획득'}</div>`;
+    document.getElementById('royalMarriageOptions').innerHTML = !r.spouseName ? gameState.factions.filter(f => !f.isPlayer).slice(0, 5).map(f => `<div class="p-1.5 rounded bg-slate-900 border border-slate-800 flex justify-between items-center"><span>[${f.name}] ${f.royalChild}</span><button onclick="proposeRoyalMarriage('${f.id}')" class="px-2 py-0.5 rounded bg-pink-600 text-white text-[10px]">💍 청혼(350💎)</button></div>`).join('') : '<div class="text-emerald-300 text-center py-2">왕실 성혼이 완료되었습니다!</div>';
+
+    document.getElementById('olympusRealmStatus').textContent = `${prog.stageName} (통치 ${prog.count}/${prog.total})`;
+    document.getElementById('olympusGodsList').innerHTML = OLYMPUS_GODS.map(g => `<div class="p-2 rounded-xl bg-slate-900 border border-yellow-500/40 flex justify-between items-center gap-2"><div><b class="text-yellow-200">${g.name}</b><div class="text-[10px] text-slate-300">${g.desc}</div></div><button onclick="challengeOlympusGod('${g.id}')" class="px-2.5 py-1.5 rounded-lg bg-amber-500 text-slate-950 font-black text-[10px] shrink-0">⚡ 도전</button></div>`).join('');
+    document.getElementById('mythicRaidList').innerHTML = MYTHIC_RAIDS.map(rd => `<div class="p-2 rounded-xl bg-slate-900 border border-rose-500/40 flex justify-between items-center gap-2"><div><b class="text-rose-200">${rd.name}</b><div class="text-[10px] text-slate-300">${rd.desc}</div></div><button onclick="startAlliedMythicRaid('${rd.id}')" class="px-2.5 py-1.5 rounded-lg bg-rose-600 text-white font-black text-[10px] shrink-0">⚔️ 출전</button></div>`).join('');
+    document.getElementById('continentList').innerHTML = CONTINENTS.map(c => `<div class="p-2 rounded-lg bg-slate-900 border border-slate-800 flex justify-between items-center"><div><b class="text-sky-200">${c.name}</b><div class="text-[10px] text-slate-400">${c.desc}</div></div><button onclick="travelToContinent('${c.id}')" class="px-2.5 py-1 rounded bg-sky-600 text-white font-bold text-[10px]">⚓ 항해</button></div>`).join('');
+    document.getElementById('dungeonList').innerHTML = gameState.dungeons.slice(0, 12).map(d => `<div class="p-2 rounded-lg bg-slate-900 border border-slate-800 flex justify-between"><b>⛩️ ${d.name}</b><span class="text-amber-300">${d.recLv}</span></div>`).join('');
+}
+
+function spawnHitParticles(x, y, c, n) { for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, s = 40 + Math.random() * 90; gameState.particles.push({ type: 'dot', x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, color: c, size: 3, life: 0.35 }); } }
+function spawnRingEffect(x, y, c, r, l = 0.4) { gameState.particles.push({ type: 'ring', x, y, radius: 10, maxRadius: r, color: c, life: l }); }
+function addFloatingText(x, y, t, c) { gameState.floatingTexts.push({ x, y, text: t, color: c, life: 1.3 }); }
+let toastTimer = null;
+function showToast(icon, text) {
+    const el = document.getElementById('toastBanner');
+    document.getElementById('toastIcon').textContent = icon; document.getElementById('toastText').textContent = text;
+    el.classList.remove('opacity-0', '-translate-y-3'); el.classList.add('opacity-100', 'translate-y-0');
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.classList.add('opacity-0', '-translate-y-3'); el.classList.remove('opacity-100', 'translate-y-0'); }, 3200);
+}
+function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
+
+function saveGameState() {
+    try {
+        const p = getFaction('player'), h = getPlayerHero(); if (!p || !h) return;
+        localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify({ onboarding: gameState.onboarding, allies: gameState.allies, wars: gameState.wars, hero: { level: h.level }, factions: gameState.factions.map(f => ({ id: f.id, name: f.name, masterId: f.masterId, baseTier: f.base.tier, mana: f.mana })) }));
+    } catch (e) {}
+}
+function manualSaveGame() { saveGameState(); showToast('💾', '진행 상황이 저장되었습니다!'); }
+function loadSavedGame() {
+    try {
+        const raw = localStorage.getItem(SAVE_STORAGE_KEY); if (!raw) return;
+        SoundFX.init(); document.getElementById('startModal').classList.add('hidden');
+        initWorld(null, JSON.parse(raw)); gameState.started = true; showToast('💾', '저장된 영지를 불러왔습니다!');
+    } catch (e) { startNewGame(); }
+}
+
+let lastTime = performance.now(), hudAcc = 0;
+function mainLoop(now) {
+    const dt = Math.min(0.05, (now - lastTime) / 1000); lastTime = now;
+    if (gameState.started) { updateSimulation(dt); render(); hudAcc += dt; if (hudAcc >= 0.2) { hudAcc = 0; updateHUD(); } }
+    requestAnimationFrame(mainLoop);
+}
+function startNewGame() {
+    SoundFX.init();
+    const pName = document.getElementById('playerNameInput').value.trim();
+    document.getElementById('startModal').classList.add('hidden');
+    initWorld(pName || '태초의 왕국', null); gameState.started = true; saveGameState();
+    showToast('🏛️', '영지 앞 몬스터를 사냥하거나 포획하여 STEP 1 퀘스트를 달성하세요!');
+}
+window.onload = () => {
+    try { if (localStorage.getItem(SAVE_STORAGE_KEY)) document.getElementById('btnContinueSave').classList.remove('hidden'); } catch (e) {}
+    requestAnimationFrame(mainLoop);
+};
+</script>
+</body>
+</html>
